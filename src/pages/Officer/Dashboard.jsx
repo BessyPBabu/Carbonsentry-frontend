@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
 import api from "../../services/api";
+import EmissionsOverview from "../../components/Dashboard/EmissionsOverview";
 
 const STATUS_COLORS = {
   valid:    "text-green-600",
@@ -134,6 +135,8 @@ export default function OfficerDashboard() {
         <StatCard title="AI Validation Running" value={stats.aiValidationRunning} />
         <StatCard title="Review Queue"          value={stats.reviewQueue}          color="red" />
       </div>
+
+      <EmissionsOverview />
 
       {/* AI Review Queue + High-Risk side by side */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
