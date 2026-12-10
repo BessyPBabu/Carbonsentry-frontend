@@ -6,9 +6,12 @@ import { getDocumentBadgeClass, formatDate } from "../../../services/constants";
 import Pagination from "../../../components/Common/Pagination";
 import ValidationStatusBadge from "../../../components/Validation/ValidationStatusBadge";
 import { validationService } from "../../../services/validationService";
+import { useEmailCampaign } from "../../../hooks/useEmailCampaign";
+import { fetchBlob, saveBlob, PREVIEW_IMAGES } from "../../../utils/files";
 
 const PAGE_SIZE = 10;
 const POLL_INTERVAL_MS = 4000;
+const STALE_FAILURE_MS = 30000;
 
 // mirrors backend DocumentResendLinkView resendable guard
 const RESENDABLE_STATUSES = ["pending", "invalid", "expired"];
@@ -21,6 +24,9 @@ export default function DocumentsList() {
   const [page,         setPage]         = useState(1);
   const [totalPages,   setTotalPages]   = useState(1);
   const [totalCount,   setTotalCount]   = useState(0);
+  const [statusCounts, setStatusCounts] = useState({});
+  const [resendingId,  setResendingId]  = useState(null);
+  const { resendLink, sending } = useEmailCampaign();
   const [loading,      setLoading]      = useState(true);
   const [validatingIds, setValidatingIds] = useState(new Set());
   const [filters,      setFilters]      = useState({ status: "", vendor: "", search: "" });
@@ -28,6 +34,8 @@ export default function DocumentsList() {
   // polling refs
   const pollRef       = useRef(null);
   const isFetchingRef = useRef(false);
+  // retried documents still report the old "failed" until the worker picks them up
+  const staleFailedRef = useRef(new Map());
 
   // always holds the latest fetchDocuments — avoids stale closure in setInterval
   const fetchRef = useRef(null);
@@ -61,10 +69,18 @@ export default function DocumentsList() {
 
   const fetchVendors = async () => {
     try {
-      const res = await api.get("/vendors/");
-      setVendors(res.data.results || res.data);
-    } catch (err) {
-      console.error("fetchVendors:", err);
+      const all = [];
+      let page = 1;
+      let totalPages = 1;
+      do {
+        const { data } = await api.get("/vendors/", { params: { page, page_size: 200 } });
+        all.push(...(data.results || data));
+        totalPages = data.total_pages || 1;
+        page += 1;
+      } while (page <= totalPages);
+      setVendors(all);
+    } catch {
+      toast.error("Failed to load vendors");
     }
   };
 
@@ -88,6 +104,7 @@ export default function DocumentsList() {
 
       setDocuments(docs);
       setTotalCount(count);
+      setStatusCounts(res.data.status_counts || {});
       setTotalPages(Math.ceil(count / PAGE_SIZE) || 1);
 
       // remove doc IDs whose validation has resolved so polling stops cleanly
@@ -98,7 +115,9 @@ export default function DocumentsList() {
         docs.forEach(doc => {
           if (next.has(doc.id)) {
             const vs = doc.validation?.status;
-            if (vs === "completed" || vs === "failed") {
+            if (vs !== "failed") staleFailedRef.current.delete(doc.id);
+            const staleFailure = Date.now() < (staleFailedRef.current.get(doc.id) ?? 0);
+            if (vs === "completed" || (vs === "failed" && !staleFailure)) {
               next.delete(doc.id);
               changed = true;
             }
@@ -122,6 +141,9 @@ export default function DocumentsList() {
   fetchRef.current = fetchDocuments;
 
   const handleTriggerValidation = async (documentId) => {
+    if (documents.find(d => d.id === documentId)?.validation?.status === "failed") {
+      staleFailedRef.current.set(documentId, Date.now() + STALE_FAILURE_MS);
+    }
     setValidatingIds(prev => new Set(prev).add(documentId));
     try {
       await validationService.triggerValidation(documentId);
@@ -140,14 +162,11 @@ export default function DocumentsList() {
   };
 
   const handleResendLink = async (doc) => {
-    try {
-      await api.post(`/vendors/documents/${doc.id}/resend-link/`);
-      toast.success("Upload link resent to vendor");
-      fetchDocuments();
-    } catch (err) {
-      toast.error(err?.response?.data?.error || "Failed to resend link");
-      console.error("handleResendLink:", err);
-    }
+    setResendingId(doc.id);
+    await resendLink(doc.id);
+    setResendingId(null);
+    // via the ref: page or filters may have changed while the email was sending
+    fetchRef.current(true);
   };
 
   const handleClearFilters = () => {
@@ -158,30 +177,24 @@ export default function DocumentsList() {
 
   const handleView = async (doc) => {
     try {
-      const res  = await api.get(`/vendors/documents/${doc.id}/file/`, { responseType: "blob" });
-      const blob = new Blob([res.data], { type: res.headers["content-type"] });
-      window.open(window.URL.createObjectURL(blob), "_blank");
-    } catch (err) {
-      console.error("handleView:", err);
+      const blob = await fetchBlob(`/vendors/documents/${doc.id}/file/`);
+      if (blob.type !== "application/pdf" && !PREVIEW_IMAGES.includes(blob.type)) {
+        saveBlob(blob, doc.document_type);
+        return;
+      }
+      const url = URL.createObjectURL(blob);
+      window.open(url, "_blank");
+      // the new tab needs time to load the blob before it is released
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch {
       toast.error("Failed to open document");
     }
   };
 
   const handleDownload = async (doc) => {
     try {
-      const res  = await api.get(`/vendors/documents/${doc.id}/download/`, { responseType: "blob" });
-      const blob = new Blob([res.data], { type: "application/pdf" });
-      const url  = window.URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href  = url;
-      const raw  = doc.document_type || "document";
-      link.download = raw.endsWith(".pdf") ? raw : `${raw}.pdf`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      window.URL.revokeObjectURL(url);
-    } catch (err) {
-      console.error("handleDownload:", err);
+      saveBlob(await fetchBlob(`/vendors/documents/${doc.id}/download/`), doc.document_type);
+    } catch {
       toast.error("Failed to download document");
     }
   };
@@ -195,17 +208,19 @@ export default function DocumentsList() {
     flagged:  "Flagged for Review",
   };
 
+  // a validation row can be left "pending" or "failed" if queueing or the run failed
   const canValidate  = doc =>
-    !doc.validation && doc.status === "uploaded" && !validatingIds.has(doc.id);
+    doc.status === "uploaded" && !validatingIds.has(doc.id) &&
+    (!doc.validation || ["pending", "failed"].includes(doc.validation.status));
 
   const isValidating = doc =>
     validatingIds.has(doc.id) || doc.validation?.status === "processing";
 
   const stats = {
     total:   totalCount,
-    pending: documents.filter(d => d.status === "pending").length,
-    valid:   documents.filter(d => d.status === "valid").length,
-    flagged: documents.filter(d => d.status === "flagged").length,
+    pending: statusCounts.pending ?? 0,
+    valid:   statusCounts.valid   ?? 0,
+    flagged: statusCounts.flagged ?? 0,
   };
 
   return (
@@ -259,7 +274,7 @@ export default function DocumentsList() {
         </div>
       </div>
 
-      {/* Stats — total from server, others from current page as indicative */}
+      {/* Stats — server totals, not the current page */}
       <div className="grid grid-cols-4 gap-4 mb-6">
         <StatCard title="Total Documents" value={stats.total} />
         <StatCard title="Pending Upload"  value={stats.pending} color="yellow" />
@@ -357,10 +372,11 @@ export default function DocumentsList() {
                         {RESENDABLE_STATUSES.includes(doc.status) && (
                           <button
                             onClick={() => handleResendLink(doc)}
-                            className="text-orange-600 hover:text-orange-700 font-medium"
+                            disabled={sending}
+                            className="text-orange-600 hover:text-orange-700 font-medium disabled:opacity-40 disabled:cursor-not-allowed"
                             title={doc.status === "pending" ? "Send upload link" : "Reset and resend upload link"}
                           >
-                            Resend Link
+                            {sending && resendingId === doc.id ? "Sending…" : "Resend Link"}
                           </button>
                         )}
                       </div>
