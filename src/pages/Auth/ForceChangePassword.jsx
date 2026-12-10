@@ -112,12 +112,12 @@ export default function ForceChangePassword() {
         autoClose: 2000,
       });
 
-      // Reload user data to get updated is_active and must_change_password status
-      if (loadUser) {
-        await loadUser();
-      }
+      // Reload user data to get updated role, is_active and must_change_password
+      const me = loadUser ? await loadUser() : null;
 
-      const redirectUrl = response.data?.redirect_url || getDashboardUrl(response.data?.user?.role || user?.role);
+      const redirectUrl = me?.role
+        ? getDashboardUrl(me.role)
+        : response.data?.redirect_url || getDashboardUrl(response.data?.user?.role || user?.role);
 
       // Navigate to dashboard after short delay
       setTimeout(() => {

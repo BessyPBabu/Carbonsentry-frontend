@@ -12,8 +12,7 @@ export default function VendorsList() {
   const navigate = useNavigate();
   const { role } = useAuth();
 
-  const isReadOnly = role === "viewer";
-  const basePath   = role === "admin" ? "/admin" : "/officer";
+  const basePath = `/${role}`;
 
   const [vendors,       setVendors]       = useState([]);
   const [riskMap,       setRiskMap]       = useState({}); // vendorId → riskProfile
@@ -306,16 +305,12 @@ export default function VendorsList() {
                       )}
                     </td>
                     <td className="px-4 py-3">
-                      {!isReadOnly ? (
-                        <Link
-                          to={`${basePath}/vendors/${vendor.id}`}
-                          className="text-[#1a8f70] hover:underline text-sm font-medium"
-                        >
-                          View Details
-                        </Link>
-                      ) : (
-                        <span className="text-gray-400 text-sm">—</span>
-                      )}
+                      <Link
+                        to={`${basePath}/vendors/${vendor.id}`}
+                        className="text-[#1a8f70] hover:underline text-sm font-medium"
+                      >
+                        View Details
+                      </Link>
                     </td>
                   </tr>
                 );

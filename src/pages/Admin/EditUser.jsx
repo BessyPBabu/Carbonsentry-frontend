@@ -1,12 +1,15 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "react-toastify";
+import { useAuth } from "../../context/AuthContext";
 import api from "../../services/api";
 import { getApiErrorMessage } from "../../utils/apiErrors";
 
 export default function EditUser() {
   const navigate = useNavigate();
   const { id } = useParams();
+  const { user } = useAuth();
+  const isOwnAccount = user?.id === id;
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -16,8 +19,11 @@ export default function EditUser() {
     full_name: "",
     email: "",
     role: "officer",
+    intended_role: "",
     is_active: true,  
   });
+  const isPending = formData.role === "user";
+  const isAdminAccount = formData.role === "admin";
 
   useEffect(() => {
     fetchUser();
@@ -31,6 +37,7 @@ export default function EditUser() {
         full_name: res.data.full_name,
         email: res.data.email,
         role: res.data.role,
+        intended_role: res.data.intended_role || "",
         is_active: res.data.is_active,  
       });
     } catch {
@@ -49,11 +56,16 @@ export default function EditUser() {
     setSaving(true);
 
     try {
-      await api.patch(`/accounts/users/${id}/`, {
-        full_name: formData.full_name,
-        role: formData.role,
-        is_active: formData.is_active,  
-      });
+      const payload = { full_name: formData.full_name };
+      if (isPending) {
+        // the server stores this as intended_role; the account stays "user"
+        if (formData.intended_role) payload.role = formData.intended_role;
+      } else if (!isAdminAccount) {
+        payload.role = formData.role;
+      }
+      if (!isOwnAccount) payload.is_active = formData.is_active;
+
+      await api.patch(`/accounts/users/${id}/`, payload);
       toast.success("User updated successfully");
       navigate("/admin/user-management");
     } catch (err) {
@@ -104,18 +116,36 @@ export default function EditUser() {
 
           {/* Role */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
+            <label htmlFor="role" className="block text-sm font-medium text-gray-700 mb-2">
               Role <span className="text-red-500">*</span>
             </label>
-            <select
-              name="role"
-              value={formData.role}
-              onChange={handleChange}
-              className="w-full px-4 py-2 border border-gray-300 rounded-md bg-gray-50"
-            >
-              <option value="officer">Compliance Officer</option>
-              <option value="viewer">Viewer</option>
-            </select>
+            {isAdminAccount ? (
+              <input
+                id="role"
+                value="Admin"
+                readOnly
+                className="w-full px-4 py-2 border border-gray-300 rounded-md bg-gray-100 text-gray-600"
+              />
+            ) : (
+              <select
+                id="role"
+                name={isPending ? "intended_role" : "role"}
+                value={isPending ? formData.intended_role : formData.role}
+                onChange={handleChange}
+                className="w-full px-4 py-2 border border-gray-300 rounded-md bg-gray-50"
+              >
+                {isPending && !formData.intended_role && (
+                  <option value="">Select a role</option>
+                )}
+                <option value="officer">Compliance Officer</option>
+                <option value="viewer">Viewer</option>
+              </select>
+            )}
+            {isPending && (
+              <p className="text-xs text-gray-500 mt-1">
+                Pending: this role applies once the user sets their own password
+              </p>
+            )}
           </div>
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-2">
@@ -124,6 +154,7 @@ export default function EditUser() {
             <select
               name="is_active"
               value={formData.is_active}  
+              disabled={isOwnAccount}
               onChange={(e) => setFormData(prev => ({ 
                 ...prev, 
                 is_active: e.target.value === 'true'  
@@ -134,7 +165,9 @@ export default function EditUser() {
               <option value={false}>Inactive</option>
             </select>
             <p className="text-xs text-gray-500 mt-1">
-              Inactive users cannot log in to the system
+              {isOwnAccount
+                ? "You cannot change the status of your own account"
+                : "Inactive users cannot log in to the system"}
             </p>
           </div>
 

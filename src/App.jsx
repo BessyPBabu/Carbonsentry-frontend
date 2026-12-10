@@ -80,6 +80,7 @@ function App() {
             >
               <Route path="dashboard"                       element={<AdminDashboard />} />
               <Route path="vendors"                         element={<VendorsList />} />
+              <Route path="vendors/:id"                     element={<VendorDetails />} />
               <Route path="risk-analysis"                   element={<VendorRiskList />} />
               <Route path="risk-analysis/:vendorId"         element={<VendorRiskAnalysis />} />
               <Route path="reports"                         element={<ReportsPage />} />
@@ -135,6 +136,7 @@ function App() {
             >
               <Route path="dashboard"                       element={<ViewerDashboard />} />
               <Route path="vendors"                         element={<VendorsList />} />
+              <Route path="vendors/:id"                     element={<VendorDetails />} />
               <Route path="risk-analysis"                   element={<VendorRiskList />} />
               <Route path="risk-analysis/:vendorId"         element={<VendorRiskAnalysis />} />
               <Route path="reports"                         element={<ReportsPage />} />

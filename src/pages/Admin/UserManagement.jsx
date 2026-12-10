@@ -18,6 +18,7 @@ export default function UserManagement() {
   // submitted search + page; a new object on every Search click forces a refetch
   const [query,        setQuery]        = useState({ search: "", page: 1 });
   const [totalCount,   setTotalCount]   = useState(0);
+  const [resendingId,  setResendingId]  = useState(null);
   const latestRequest = useRef(0);
 
   const goToPage = (page) => setQuery((q) => ({ ...q, page }));
@@ -78,10 +79,28 @@ export default function UserManagement() {
 
   const handleResetPassword = async (userId) => {
     try {
-      await api.post(`/accounts/users/${userId}/reset-password/`);
-      toast.success("Password reset email sent");
+      const res = await api.post(`/accounts/users/${userId}/reset-password/`);
+      // 200 with "failed": the request was accepted but no email went out
+      if (res.data?.email_status === "failed") toast.error(res.data.message);
+      else toast.success("The password reset email is being sent");
+      fetchUsers();
     } catch (err) {
       toast.error(getApiErrorMessage(err, "Failed to reset password"));
+    }
+  };
+
+  const handleResendInvite = async (userId) => {
+    setResendingId(userId);
+    try {
+      const res = await api.post(`/accounts/users/${userId}/resend-invite/`);
+      // 200 with "failed": the request was accepted but no email went out
+      if (res.data?.email_status === "failed") toast.error(res.data.message);
+      else toast.success("The invite email is being sent");
+      fetchUsers();
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Failed to resend invite"));
+    } finally {
+      setResendingId(null);
     }
   };
 
@@ -190,8 +209,13 @@ export default function UserManagement() {
                   <td className="px-6 py-4 text-gray-600 dark:text-gray-400">{u.email}</td>
                   <td className="px-6 py-4">
                     <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-100 dark:bg-blue-900/40 text-blue-800 dark:text-blue-300 capitalize">
-                      {u.role}
+                      {u.role === "user" ? u.intended_role || u.role : u.role}
                     </span>
+                    {u.role === "user" && (
+                      <span className="ml-2 inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-yellow-100 dark:bg-yellow-900/40 text-yellow-800 dark:text-yellow-300">
+                        pending
+                      </span>
+                    )}
                   </td>
                   <td className="px-6 py-4">
                     <span
@@ -203,6 +227,16 @@ export default function UserManagement() {
                     >
                       {u.status}
                     </span>
+                    {u.email_status === "failed" && (
+                      <span className="ml-2 inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium whitespace-nowrap bg-red-100 dark:bg-red-900/40 text-red-800 dark:text-red-300">
+                        Email failed
+                      </span>
+                    )}
+                    {u.email_status === "queued" && (
+                      <span className="ml-2 inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-yellow-100 dark:bg-yellow-900/40 text-yellow-800 dark:text-yellow-300">
+                        Sending
+                      </span>
+                    )}
                   </td>
                   <td className="px-6 py-4">
                     <div className="flex items-center gap-3">
@@ -218,6 +252,15 @@ export default function UserManagement() {
                       >
                         Reset&nbsp;PW
                       </button>
+                      {u.role === "user" && u.status === "active" && (
+                        <button
+                          onClick={() => handleResendInvite(u.id)}
+                          disabled={resendingId === u.id}
+                          className="text-blue-600 dark:text-blue-400 hover:underline text-sm font-medium whitespace-nowrap disabled:opacity-60"
+                        >
+                          Resend invite
+                        </button>
+                      )}
                       <button
                         onClick={() => handleDelete(u.id, u.full_name)}
                         className="text-red-500 dark:text-red-400 hover:underline text-sm font-medium"

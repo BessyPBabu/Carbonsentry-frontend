@@ -38,15 +38,10 @@ export default function AddUser() {
         payload.password = formData.password;
       }
 
-      const res = await api.post("/accounts/users/add/", payload);
-      if (res.data?.email_sent === false) {
-        toast.warning(
-          "User created, but the invite email could not be sent. Use \"Reset PW\" in the user list to send them a new password.",
-          { autoClose: 10000 }
-        );
-      } else {
-        toast.success("User created successfully");
-      }
+      await api.post("/accounts/users/add/", payload);
+      toast.success(
+        "User created. The invite email is being sent; if it fails, the user list will show it."
+      );
       navigate("/admin/user-management");
     } catch (err) {
       toast.error(getApiErrorMessage(err, "Failed to create user. Please check inputs."));
@@ -112,7 +107,8 @@ export default function AddUser() {
               className="w-full px-4 py-2 border border-gray-300 rounded-md text-gray-700 placeholder:text-gray-400"
             />
             <p className="text-xs text-gray-500 mt-1">
-              If left empty, a temporary password will be sent via email
+              An invite email with a set-password link is always sent. The user stays
+              pending until they set their own password.
             </p>
           </div>
 

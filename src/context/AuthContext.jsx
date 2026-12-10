@@ -58,6 +58,8 @@ export function AuthProvider({ children }) {
   const loadUser = async () => {
     const res = await api.get("accounts/users/me/");
     setUser(res.data);
+    // the server's role wins: "user" becomes the real role after a password change
+    if (res.data.role) setRole(res.data.role);
     return res.data;
   };
 

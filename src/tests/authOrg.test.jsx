@@ -102,8 +102,8 @@ describe("resend verification on the email pages", () => {
 });
 
 describe("Register", () => {
-  it("warns when the verification email was not sent", async () => {
-    api.post.mockResolvedValue({ data: { email: "boss@acme.com", email_sent: false } });
+  it("reports success without depending on an email_sent flag", async () => {
+    api.post.mockResolvedValue({ data: { email: "boss@acme.com" } });
     const user = userEvent.setup();
     renderAt(<Register />);
     await user.type(screen.getByPlaceholderText("Your company name"), "Acme");
@@ -114,9 +114,9 @@ describe("Register", () => {
 
     await user.click(screen.getByRole("button", { name: /register|create/i }));
 
-    await waitFor(() => expect(toast.warning).toHaveBeenCalled());
-    expect(toast.warning.mock.calls[0][0]).toMatch(/could not be sent/i);
-    expect(toast.success).not.toHaveBeenCalled();
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    expect(toast.success.mock.calls[0][0]).toMatch(/check your email/i);
+    expect(toast.warning).not.toHaveBeenCalled();
   });
 });
 
@@ -176,14 +176,13 @@ async function submitAddUser() {
 }
 
 describe("AddUser", () => {
-  it("warns when the invite email was not sent", async () => {
-    api.post.mockResolvedValue({ data: { email_sent: false } });
+  it("says the invite is being sent", async () => {
+    api.post.mockResolvedValue({ data: { role: "user", email_status: "queued" } });
 
     await submitAddUser();
 
-    expect(toast.warning).toHaveBeenCalled();
-    expect(toast.warning.mock.calls[0][0]).toMatch(/invite email could not be sent/i);
-    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.success.mock.calls[0][0]).toMatch(/invite email is being sent/i);
+    expect(toast.warning).not.toHaveBeenCalled();
   });
 
   it("shows field errors from the server", async () => {
