@@ -86,20 +86,21 @@ describe("ViewerDashboard", () => {
   it("shows correct vendor count from API", async () => {
     mockGet.mockImplementation((url) => {
       if (url.includes("/vendors/"))
-        return Promise.resolve({ data: { results: [
+        return Promise.resolve({ data: { count: 3, results: [
           { id: "v1", name: "A" }, { id: "v2", name: "B" }, { id: "v3", name: "C" },
         ]}});
       return Promise.resolve({ data: { results: [] } });
     });
     wrap(<ViewerDashboard />);
     // total vendors should show 3
-    await waitFor(() => expect(screen.getByText("3")).toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getByText("Total Vendors").nextElementSibling).toHaveTextContent("3"));
   });
 
   it("reports counts come from API not hardcoded 0", async () => {
     mockGet.mockImplementation((url) => {
       if (url.includes("/reports/"))
-        return Promise.resolve({ data: { results: [
+        return Promise.resolve({ data: { count: 1, results: [
           { id: "r1", status: "approved" },
           { id: "r2", status: "generated" },
         ]}});

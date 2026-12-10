@@ -1,12 +1,27 @@
 // src/pages/Officer/Vendors/VendorsList.jsx
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
 import api from "../../../services/api";
 import { useAuth } from "../../../context/AuthContext";
+import { useEmailCampaign } from "../../../hooks/useEmailCampaign";
 
 
 const RISK_SCORE_DISPLAY_DIVISOR = 20;
+
+const DEFAULT_ORDERING = "-last_updated";
+const SORT_OPTIONS = [
+  ["-last_updated",      "Recently updated"],
+  ["last_updated",       "Oldest updated"],
+  ["name",               "Name (A-Z)"],
+  ["-name",              "Name (Z-A)"],
+  ["country",            "Country (A-Z)"],
+  ["-country",           "Country (Z-A)"],
+  ["compliance_status",  "Compliance (ascending)"],
+  ["-compliance_status", "Compliance (descending)"],
+  ["risk_level",         "Risk (ascending)"],
+  ["-risk_level",        "Risk (descending)"],
+];
 
 export default function VendorsList() {
   const navigate = useNavigate();
@@ -15,7 +30,8 @@ export default function VendorsList() {
   const basePath = `/${role}`;
 
   const [vendors,       setVendors]       = useState([]);
-  const [riskMap,       setRiskMap]       = useState({}); // vendorId → riskProfile
+  const [selected,      setSelected]      = useState(new Set());
+  const [ordering,      setOrdering]      = useState(DEFAULT_ORDERING);
   const [page,          setPage]          = useState(1);
   const [totalPages,    setTotalPages]    = useState(1);
   const [totalCount,    setTotalCount]    = useState(0);
@@ -29,9 +45,15 @@ export default function VendorsList() {
     risk_level:        "",
   });
 
+  const { sendEmails, sending } = useEmailCampaign();
+  const requestRef = useRef(0);
+
   useEffect(() => { fetchIndustries(); }, []);
 
-  useEffect(() => { fetchVendors(); }, [page, filters]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { fetchVendors(); }, [page, filters, ordering]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // never keep vendors selected that the current filters may have hidden
+  useEffect(() => { setSelected(new Set()); }, [filters, ordering]);
 
   const fetchIndustries = async () => {
     try {
@@ -47,19 +69,17 @@ export default function VendorsList() {
   };
 
   const fetchVendors = async () => {
+    const requestId = ++requestRef.current;
     setLoading(true);
     try {
-      const params = { page };
+      const params = { page, ordering };
       if (filters.search)            params.search            = filters.search;
       if (filters.industry)          params.industry          = filters.industry;
       if (filters.compliance_status) params.compliance_status = filters.compliance_status;
       if (filters.risk_level)        params.risk_level        = filters.risk_level;
 
-      // Fetch vendors + risk profiles in parallel
-      const [vendorRes, riskRes] = await Promise.all([
-        api.get("/vendors/", { params }),
-        api.get("/ai-validation/risk-profiles/").catch(() => null),
-      ]);
+      const vendorRes = await api.get("/vendors/", { params });
+      if (requestId !== requestRef.current) return;
 
       // Parse vendor list
       let vendorList = [];
@@ -73,30 +93,29 @@ export default function VendorsList() {
         setTotalPages(1);
       }
       setVendors(vendorList);
-
-      // Build vendorId → riskProfile lookup
-      if (riskRes) {
-        const profiles = Array.isArray(riskRes.data)
-          ? riskRes.data
-          : riskRes.data?.results || [];
-        const map = {};
-        profiles.forEach((p) => {
-          // profile has vendor_id or vendor (id)
-          const vid = p.vendor_id || p.vendor;
-          if (vid) map[String(vid)] = p;
-        });
-        setRiskMap(map);
-      }
-    } catch (error) {
-      toast.error("Failed to load vendors");
-      console.error(error);
+    } catch {
+      if (requestId === requestRef.current) toast.error("Failed to load vendors");
     } finally {
-      setLoading(false);
+      if (requestId === requestRef.current) setLoading(false);
     }
+  };
+
+  const toggleSelected = (vendorId) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(vendorId)) next.delete(vendorId);
+      else next.add(vendorId);
+      return next;
+    });
+  };
+
+  const handleEmailSelected = async () => {
+    if (await sendEmails([...selected])) setSelected(new Set());
   };
 
   const handleClearFilters = () => {
     setFilters({ search: "", industry: "", compliance_status: "", risk_level: "" });
+    setOrdering(DEFAULT_ORDERING);
     setPage(1);
   };
 
@@ -120,14 +139,6 @@ export default function VendorsList() {
     return b[level] || "bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-gray-300";
   };
 
-  if (loading && vendors.length === 0) {
-    return (
-      <div className="p-8 flex items-center justify-center min-h-screen text-gray-600 dark:text-gray-400">
-        Loading vendors…
-      </div>
-    );
-  }
-
   return (
     <div className="p-8">
       {/* ── Header ──────────────────────────────────────────────────── */}
@@ -141,6 +152,14 @@ export default function VendorsList() {
 
         {role === "officer" && (
           <div className="flex gap-3">
+            <button
+              onClick={handleEmailSelected}
+              disabled={sending || selected.size === 0}
+              className="border border-[#1a8f70] text-[#1a8f70] px-4 py-2 rounded-lg transition-colors
+                disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {sending ? "Sending…" : `Email selected${selected.size ? ` (${selected.size})` : ""}`}
+            </button>
             <button
               onClick={() => navigate("/officer/vendors/add")}
               className="bg-[#1a8f70] hover:bg-[#12654e] text-white px-4 py-2 rounded-lg transition-colors"
@@ -159,7 +178,7 @@ export default function VendorsList() {
 
       {/* ── Filters ─────────────────────────────────────────────────── */}
       <div className="bg-white dark:bg-gray-800 p-4 rounded-lg shadow mb-6 border dark:border-gray-700">
-        <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-6 gap-4">
           <input
             type="text"
             placeholder="Search vendors…"
@@ -208,6 +227,18 @@ export default function VendorsList() {
             <option value="critical">Critical</option>
           </select>
 
+          <select
+            aria-label="Sort vendors"
+            value={ordering}
+            onChange={(e) => { setOrdering(e.target.value); setPage(1); }}
+            className="border dark:border-gray-600 rounded-lg px-4 py-2
+              bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+          >
+            {SORT_OPTIONS.map(([value, label]) => (
+              <option key={value} value={value}>{label}</option>
+            ))}
+          </select>
+
           <button
             onClick={handleClearFilters}
             className="border border-gray-300 dark:border-gray-600 rounded-lg px-4 py-2
@@ -219,7 +250,11 @@ export default function VendorsList() {
       </div>
 
       {/* ── Empty state ──────────────────────────────────────────────── */}
-      {vendors.length === 0 ? (
+      {loading && vendors.length === 0 ? (
+        <div className="text-center py-12 text-gray-600 dark:text-gray-400">
+          Loading vendors…
+        </div>
+      ) : vendors.length === 0 ? (
         <div className="text-center py-12 bg-white dark:bg-gray-800 rounded-lg shadow border dark:border-gray-700">
           <p className="text-gray-600 dark:text-gray-400">No vendors found</p>
           {role === "officer" && (
@@ -236,6 +271,9 @@ export default function VendorsList() {
           <table className="w-full">
             <thead className="bg-gray-50 dark:bg-gray-700">
               <tr>
+                {role === "officer" && (
+                  <th className="px-4 py-3 w-10"><span className="sr-only">Select</span></th>
+                )}
                 {["Name", "Industry", "Country", "Compliance", "Risk", "CO₂ Emissions", "Actions"].map((h) => (
                   <th
                     key={h}
@@ -249,23 +287,32 @@ export default function VendorsList() {
             <tbody className="divide-y dark:divide-gray-700">
               {vendors.map((vendor) => {
 
-                const profile     = riskMap[String(vendor.id)];
-                const rawScore    = profile ? parseFloat(profile.risk_score) : null;
-                const riskLevel   = profile?.risk_level || vendor.risk_level || "unknown";
-                const scoreLabel  = rawScore !== null && !isNaN(rawScore)
+                const rawScore    = parseFloat(vendor.risk_score);
+                const riskLevel   = vendor.risk_level || "unknown";
+                const scoreLabel  = !isNaN(rawScore)
                   ? `${(rawScore / RISK_SCORE_DISPLAY_DIVISOR).toFixed(1)}/5`
                   : null;
 
-                const totalCO2    = profile?.total_co2_emissions
-                  ? parseFloat(profile.total_co2_emissions)
+                const totalCO2    = vendor.total_co2_emissions
+                  ? parseFloat(vendor.total_co2_emissions)
                   : null;
-                const exceeds     = profile?.exceeds_threshold;
+                const exceeds     = vendor.exceeds_threshold;
 
                 return (
                   <tr
                     key={vendor.id}
                     className="hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
                   >
+                    {role === "officer" && (
+                      <td className="px-4 py-3">
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${vendor.name}`}
+                          checked={selected.has(vendor.id)}
+                          onChange={() => toggleSelected(vendor.id)}
+                        />
+                      </td>
+                    )}
                     <td className="px-4 py-3 font-medium text-gray-900 dark:text-white">
                       {vendor.name}
                     </td>
@@ -318,12 +365,11 @@ export default function VendorsList() {
             </tbody>
           </table>
 
-          {totalPages > 1 && (
             <div className="px-4 py-3 border-t dark:border-gray-700 bg-gray-50 dark:bg-gray-700 flex justify-between items-center">
               <div className="text-sm text-gray-600 dark:text-gray-400">
                 Page {page} of {totalPages} ({totalCount} total)
               </div>
-              <div className="flex gap-2">
+              {totalPages > 1 && <div className="flex gap-2">
                 <button
                   onClick={() => setPage((p) => Math.max(1, p - 1))}
                   disabled={page === 1}
@@ -344,9 +390,8 @@ export default function VendorsList() {
                 >
                   Next
                 </button>
-              </div>
+              </div>}
             </div>
-          )}
         </div>
       )}
     </div>

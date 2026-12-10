@@ -8,6 +8,10 @@ vi.mock("../services/api", () => ({
   default: { get: mockGet, interceptors: { request: { use: vi.fn() }, response: { use: vi.fn() } } },
 }));
 
+vi.mock("../context/AuthContext", () => ({
+  useAuth: () => ({ role: "officer" }),
+}));
+
 vi.mock("react-toastify", () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() },
 }));

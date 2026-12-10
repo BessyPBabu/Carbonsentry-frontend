@@ -2,9 +2,11 @@ import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
 import api from "../../../services/api";
+import { useEmailCampaign } from "../../../hooks/useEmailCampaign";
 
 export default function AddVendor() {
   const navigate = useNavigate();
+  const { sendEmails, sending } = useEmailCampaign();
 
   /* -------------------- State -------------------- */
   const [loading, setLoading] = useState(false);
@@ -86,16 +88,7 @@ export default function AddVendor() {
   const handleSendEmail = async () => {
     if (!createdVendorId) return;
 
-    try {
-      await api.post("/vendors/send-emails/", {
-        vendor_ids: [createdVendorId],
-      });
-      toast.success("Document request email sent");
-      navigate("/officer/vendors");
-    } catch (error) {
-      console.error("Email send failed", error);
-      toast.error("Failed to send email");
-    }
+    if (await sendEmails([createdVendorId])) navigate("/officer/vendors");
   };
 
   const handleSkipEmail = () => {
@@ -246,15 +239,17 @@ export default function AddVendor() {
             <div className="flex gap-3">
               <button
                 onClick={handleSkipEmail}
-                className="flex-1 border px-4 py-2 rounded-md"
+                disabled={sending}
+                className="flex-1 border px-4 py-2 rounded-md disabled:opacity-50"
               >
                 Skip
               </button>
               <button
                 onClick={handleSendEmail}
-                className="flex-1 bg-[#1a8f70] text-white px-4 py-2 rounded-md"
+                disabled={sending}
+                className="flex-1 bg-[#1a8f70] text-white px-4 py-2 rounded-md disabled:opacity-50"
               >
-                Send Email
+                {sending ? "Sending..." : "Send Email"}
               </button>
             </div>
           </div>
