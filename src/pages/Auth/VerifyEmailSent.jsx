@@ -1,5 +1,6 @@
 import React from "react";
 import { useLocation, Link } from "react-router-dom";
+import ResendVerification from "../../components/Auth/ResendVerification";
 
 export default function VerifyEmailSent() {
   const location = useLocation();
@@ -83,7 +84,7 @@ export default function VerifyEmailSent() {
           
           {/* Actions */}
           <div className="space-y-3">
-            
+            <ResendVerification email={location.state?.email} />
             <Link
               to="/register"
               className="block w-full border border-gray-300 text-gray-700 py-3 rounded-lg hover:bg-gray-50 transition-colors font-medium"

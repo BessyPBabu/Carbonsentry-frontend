@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import api from "../../services/api";
+import ResendVerification from "../../components/Auth/ResendVerification";
 
 export default function VerifyEmail() {
   const { token } = useParams();
@@ -162,6 +163,10 @@ export default function VerifyEmail() {
               </ul>
             </div>
             
+            <div className="mb-3">
+              <ResendVerification />
+            </div>
+
             <div className="space-y-3">
               <Link
                 to="/register"

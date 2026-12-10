@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
 import api from "../../services/api";
+import { getApiErrorMessage } from "../../utils/apiErrors";
 
 export default function AddUser() {
   const navigate = useNavigate();
@@ -37,14 +38,18 @@ export default function AddUser() {
         payload.password = formData.password;
       }
 
-      await api.post("/accounts/users/add/", payload);
-      toast.success("User created successfully");
+      const res = await api.post("/accounts/users/add/", payload);
+      if (res.data?.email_sent === false) {
+        toast.warning(
+          "User created, but the invite email could not be sent. Use \"Reset PW\" in the user list to send them a new password.",
+          { autoClose: 10000 }
+        );
+      } else {
+        toast.success("User created successfully");
+      }
       navigate("/admin/user-management");
     } catch (err) {
-      const errorMsg = err?.response?.data?.email?.[0] 
-        || err?.response?.data?.detail 
-        || "Failed to create user. Please check inputs.";
-      toast.error(errorMsg);
+      toast.error(getApiErrorMessage(err, "Failed to create user. Please check inputs."));
     } finally {
       setLoading(false);
     }

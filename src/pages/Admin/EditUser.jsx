@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "react-toastify";
 import api from "../../services/api";
+import { getApiErrorMessage } from "../../utils/apiErrors";
 
 export default function EditUser() {
   const navigate = useNavigate();
@@ -55,8 +56,8 @@ export default function EditUser() {
       });
       toast.success("User updated successfully");
       navigate("/admin/user-management");
-    } catch {
-      toast.error("Failed to update user");
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Failed to update user"));
     } finally {
       setSaving(false);
     }

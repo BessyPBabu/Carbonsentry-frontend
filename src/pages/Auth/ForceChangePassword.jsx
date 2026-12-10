@@ -102,6 +102,12 @@ export default function ForceChangePassword() {
         new_password: formData.new_password,
       });
 
+      // the server revokes all earlier sessions and issues this one a new pair
+      if (response.data?.refresh) {
+        localStorage.setItem("access", response.data.access);
+        localStorage.setItem("refresh", response.data.refresh);
+      }
+
       toast.success("Password changed successfully! Redirecting to your dashboard...", {
         autoClose: 2000,
       });

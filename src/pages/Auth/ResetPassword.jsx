@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import api from "../../services/api";
+import { getApiErrorMessage } from "../../utils/apiErrors";
 
 export default function ResetPassword() {
   const navigate = useNavigate();
@@ -66,11 +67,7 @@ export default function ResetPassword() {
           "Current password is incorrect"
         );
       } else {
-        setError(
-          data?.detail ||
-          data?.error  ||
-          "Reset link is invalid or expired"
-        );
+        setError(getApiErrorMessage(err, "Reset link is invalid or expired"));
       }
     } finally {
       setLoading(false);

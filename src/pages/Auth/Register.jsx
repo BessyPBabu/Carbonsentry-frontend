@@ -126,10 +126,17 @@ export default function Register() {
     try {
       const response = await api.post("/accounts/organizations/register/", payload);
 
-      toast.success(
-        "Registration successful! Please check your email to verify your organization.",
-        { autoClose: 7000 }
-      );
+      if (response.data.email_sent === false) {
+        toast.warning(
+          "Organization registered, but the verification email could not be sent. Use \"Resend verification email\" to try again.",
+          { autoClose: 7000 }
+        );
+      } else {
+        toast.success(
+          "Registration successful! Please check your email to verify your organization.",
+          { autoClose: 7000 }
+        );
+      }
       navigate("/verify-email-sent", { 
         state: { email: response.data.email || payload.admin_email} 
       });
