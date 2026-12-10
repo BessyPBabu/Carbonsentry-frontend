@@ -30,14 +30,19 @@ export function useEmailCampaign() {
     else toast.success(message);
   };
 
-  const pollJob = async (jobId) => {
+  const reportResend = (job) => {
+    if (job.sent > 0 && !job.failed) toast.success("Upload link sent to vendor");
+    else toast.error("Failed to send upload link");
+  };
+
+  const pollJob = async (jobId, onComplete = report) => {
     const deadline = Date.now() + POLL_TIMEOUT_MS;
 
     while (mountedRef.current) {
       try {
         const { data } = await api.get(`/vendors/send-emails/${jobId}/`);
         if (!mountedRef.current) return;
-        if (data.status === "completed") return report(data);
+        if (data.status === "completed") return onComplete(data);
       } catch (err) {
         if (!mountedRef.current) return;
         // a missing or forbidden job will not recover; other failures may
@@ -70,5 +75,23 @@ export function useEmailCampaign() {
     }
   };
 
-  return { sendEmails, sending };
+  // Re-sends one document's upload link and reports the delivery outcome.
+  const resendLink = async (documentId) => {
+    setSending(true);
+    try {
+      const { data } = await api.post(`/vendors/documents/${documentId}/resend-link/`);
+      if (data?.job_id) {
+        toast.info("Upload link queued");
+        await pollJob(data.job_id, reportResend);
+      } else {
+        reportResend({ sent: data?.email_sent === false ? 0 : 1 });
+      }
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Failed to resend link"));
+    } finally {
+      if (mountedRef.current) setSending(false);
+    }
+  };
+
+  return { sendEmails, resendLink, sending };
 }

@@ -62,6 +62,11 @@ const AIReviewQueue = () => {
       setSelectedReview(null);
       await fetchReviews();
     } catch (error) {
+      // 409: the review was superseded, so the queue on screen is out of date
+      if (error?.response?.status === 409) {
+        setSelectedReview(null);
+        await fetchReviews();
+      }
       throw error;
     }
   };

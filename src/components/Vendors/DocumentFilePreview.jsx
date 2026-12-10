@@ -1,23 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { toast } from "react-toastify";
-import api from "../../services/api";
-
-// Only types that cannot run script are opened from a blob URL.
-const EXTENSIONS = {
-  "application/pdf": "pdf",
-  "image/jpeg": "jpg",
-  "image/png": "png",
-  "image/gif": "gif",
-  "image/webp": "webp",
-  "image/tiff": "tiff",
-};
-const PREVIEW_IMAGES = ["image/jpeg", "image/png", "image/gif", "image/webp"];
-
-const fetchBlob = async (path) => {
-  const res = await api.get(path, { responseType: "blob" });
-  const type = (res.headers?.["content-type"] || res.data?.type || "").split(";")[0].trim();
-  return new Blob([res.data], { type });
-};
+import { fetchBlob, saveBlob, PREVIEW_IMAGES } from "../../utils/files";
 
 // The file endpoints need the Bearer token, so they cannot be used as plain src/href.
 export default function DocumentFilePreview({ document: doc }) {
@@ -42,15 +25,7 @@ export default function DocumentFilePreview({ document: doc }) {
   const handleDownload = async () => {
     try {
       const blob = await fetchBlob(`/vendors/documents/${doc.id}/download/`);
-      const url = URL.createObjectURL(blob);
-      const link = window.document.createElement("a");
-      const extension = EXTENSIONS[blob.type];
-      link.href = url;
-      link.download = `${doc.document_type || "document"}${extension ? `.${extension}` : ""}`;
-      window.document.body.appendChild(link);
-      link.click();
-      window.document.body.removeChild(link);
-      URL.revokeObjectURL(url);
+      saveBlob(blob, doc.document_type);
     } catch {
       toast.error("Failed to download document");
     }

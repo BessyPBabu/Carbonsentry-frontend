@@ -2,6 +2,7 @@ import React, { useRef, useState, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
 import axios from 'axios';
 import { toast } from 'react-toastify';
+import { formatDate } from '../../services/constants';
 
 const PUBLIC_BASE = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000';
 
@@ -20,10 +21,11 @@ function StatusBadge({ status }) {
     );
 }
 
-function DocumentRow({ doc, token, onUploaded }) {
+function DocumentRow({ doc, token, maxMb, onUploaded }) {
     const [file, setFile]           = useState(null);
     const [uploading, setUploading] = useState(false);
     const [uploaded, setUploaded]   = useState(false);  // ← per-row success flag
+    const [sizeError, setSizeError] = useState('');
     const inputRef = useRef(null);
 
     // If the document was already uploaded before this render cycle, show success immediately
@@ -32,6 +34,14 @@ function DocumentRow({ doc, token, onUploaded }) {
             setUploaded(true);
         }
     }, [doc.status]);
+
+    const handleSelect = (e) => {
+        const selected = e.target.files[0] || null;
+        const tooLarge = selected && selected.size > maxMb * 1024 * 1024;
+        setSizeError(tooLarge ? `${selected.name} is larger than the ${maxMb} MB limit` : '');
+        setFile(tooLarge ? null : selected);
+        if (tooLarge) e.target.value = '';
+    };
 
     const handleUpload = async () => {
         if (!file) return;
@@ -98,7 +108,7 @@ function DocumentRow({ doc, token, onUploaded }) {
                         type="file"
                         accept=".pdf,.jpg,.jpeg,.png,.webp,.tiff,.tif"
                         className="hidden"
-                        onChange={(e) => setFile(e.target.files[0] || null)}
+                        onChange={handleSelect}
                     />
                     <span className={`block w-full px-3 py-2 text-sm border rounded-lg truncate transition-colors
                         ${file
@@ -128,10 +138,24 @@ function DocumentRow({ doc, token, onUploaded }) {
                 </button>
             </div>
 
+            {sizeError && (
+                <p role="alert" className="mt-2 text-xs text-red-600">{sizeError}</p>
+            )}
+
             {doc.status === 'invalid' && (
                 <p className="mt-2 text-xs text-red-600">
-                    Rejected — please upload the correct document
+                    {doc.rejection_reason
+                        ? `Rejected: ${doc.rejection_reason}`
+                        : 'Rejected — please upload the correct document'}
                 </p>
+            )}
+            {doc.status === 'expired' && (
+                <p className="mt-2 text-xs text-gray-600">
+                    {doc.rejection_reason || 'Expired — please upload a current document'}
+                </p>
+            )}
+            {(doc.status === 'invalid' || doc.status === 'expired') && doc.expiry_date && (
+                <p className="mt-1 text-xs text-gray-500">Expiry date: {formatDate(doc.expiry_date)}</p>
             )}
         </div>
     );
@@ -206,6 +230,7 @@ export default function VendorUpload() {
             setVendorInfo({
                 name:         data.vendor_name || data.name,
                 organization: data.organization_name,
+                maxUploadMb:  data.max_upload_mb || 10,
             });
 
             const docs = (data.pending_documents || []).map((d) => ({
@@ -346,7 +371,7 @@ export default function VendorUpload() {
                     <p className="text-sm text-blue-800 font-medium mb-1">How it works</p>
                     <ol className="text-sm text-blue-700 space-y-1 list-decimal list-inside">
                         <li>Click "Choose file" next to each document type</li>
-                        <li>Select your file — accepted: PDF, JPG, PNG, DOCX</li>
+                        <li>Select your file — accepted: PDF, JPG, PNG, WEBP, TIFF (max {vendorInfo?.maxUploadMb} MB)</li>
                         <li>Click Upload — CarbonSentry AI will verify it automatically</li>
                     </ol>
                 </div>
@@ -363,6 +388,7 @@ export default function VendorUpload() {
                                 key={doc.id}
                                 doc={doc}
                                 token={token}
+                                maxMb={vendorInfo?.maxUploadMb}
                                 onUploaded={handleDocUploaded}
                             />
                         ))
