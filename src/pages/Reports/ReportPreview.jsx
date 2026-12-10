@@ -97,7 +97,7 @@ export default function ReportPreview() {
         );
     }
 
-    const canApprove = role !== 'viewer' && report.status === 'generated';
+    const canApprove = role === 'admin' && report.status === 'generated';
 
     return (
         <div className="max-w-6xl mx-auto px-6 py-8">

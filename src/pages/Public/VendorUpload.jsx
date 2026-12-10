@@ -55,6 +55,7 @@ function DocumentRow({ doc, token, onUploaded }) {
             const msg =
                 err?.response?.data?.detail ||
                 err?.response?.data?.error ||
+                err?.response?.data?.file?.[0] ||
                 'Upload failed. Please try again.';
             toast.error(msg);
         } finally {

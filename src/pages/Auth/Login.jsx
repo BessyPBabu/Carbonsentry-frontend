@@ -27,7 +27,7 @@ export default function Login() {
 
       const result = await login(email, password);
 
-      if (result.must_change_password) {
+      if (result.must_change_password || result.role === "user") {
         toast.info("Please change your password to continue");
         navigate("/force-change-password", { replace: true });
         return; 

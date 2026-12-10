@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import api from "../../services/api";
+import { useAuth }           from "../../context/AuthContext";
 import { riskService }       from "../../services/riskService";
 import { validationService } from "../../services/validationService";
 import RiskScoreCard     from "../../components/Validation/RiskScoreCard";
@@ -18,6 +20,7 @@ const MIN_AUTO_APPROVE_CONFIDENCE = 50;
 const VendorRiskAnalysis = () => {
   const { vendorId } = useParams();
   const navigate     = useNavigate();
+  const { role }     = useAuth();
 
   const [riskProfile,  setRiskProfile]  = useState(null);
   const [validations,  setValidations]  = useState([]);
@@ -50,7 +53,10 @@ const VendorRiskAnalysis = () => {
       const [profileData, validationsData, reviewData] = await Promise.all([
         riskService.getVendorRiskProfile(vendorId),
         validationService.getValidationsByVendor(vendorId),
-        validationService.getLatestReviewByVendor(vendorId).catch(() => null),
+        // review decisions and notes are not for viewers
+        role === "viewer"
+          ? null
+          : validationService.getLatestReviewByVendor(vendorId).catch(() => null),
       ]);
       setRiskProfile(profileData);
       setValidations(validationsData || []);
