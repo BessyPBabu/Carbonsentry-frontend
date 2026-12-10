@@ -53,10 +53,10 @@ const VendorRiskAnalysis = () => {
       const [profileData, validationsData, reviewData] = await Promise.all([
         riskService.getVendorRiskProfile(vendorId),
         validationService.getValidationsByVendor(vendorId),
-        // review decisions and notes are not for viewers
-        role === "viewer"
-          ? null
-          : validationService.getLatestReviewByVendor(vendorId).catch(() => null),
+        // the review queue is officer only
+        role === "officer"
+          ? validationService.getLatestReviewByVendor(vendorId).catch(() => null)
+          : null,
       ]);
       setRiskProfile(profileData);
       setValidations(validationsData || []);

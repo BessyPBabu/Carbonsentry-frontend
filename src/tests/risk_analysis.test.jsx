@@ -38,14 +38,14 @@ const askedForReviews = () => api.get.mock.calls.some(([url]) => url === REVIEWS
 describe("VendorRiskAnalysis review decision", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it("test_risk_analysis_viewer_does_not_request_or_show_review", async () => {
-    await openAs("viewer");
+  it.each(["viewer", "admin"])("test_risk_analysis_%s_does_not_request_or_show_review", async (role) => {
+    await openAs(role);
 
     expect(askedForReviews()).toBe(false);
     expect(screen.queryByText("Blurry scan")).toBeNull();
   });
 
-  it.each(["admin", "officer"])("test_risk_analysis_%s_sees_review", async (role) => {
+  it.each(["officer"])("test_risk_analysis_%s_sees_review", async (role) => {
     await openAs(role);
 
     expect(askedForReviews()).toBe(true);
