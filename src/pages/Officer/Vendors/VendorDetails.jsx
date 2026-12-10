@@ -1,9 +1,16 @@
 import React, { useEffect, useState } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { Link, useParams, useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
 import api from "../../../services/api";
 import { getDocumentBadgeClass } from "../../../services/constants";
 import { formatDate } from "../../../utils/formatters";
+import { riskExplanation } from "../../../utils/riskReasons";
+import { useAuth } from "../../../context/AuthContext";
+import { useEmailCampaign } from "../../../hooks/useEmailCampaign";
+import AIReviewOutcomes from "../../../components/Vendors/AIReviewOutcomes";
+import AuditHistory from "../../../components/Vendors/AuditHistory";
+import EditVendorForm from "../../../components/Vendors/EditVendorForm";
+import DocumentFilePreview from "../../../components/Vendors/DocumentFilePreview";
 
 
 const RISK_SCORE_DISPLAY_DIVISOR = 20;
@@ -11,6 +18,10 @@ const RISK_SCORE_DISPLAY_DIVISOR = 20;
 export default function VendorDetails() {
   const { id }   = useParams();
   const navigate = useNavigate();
+  const { role } = useAuth();
+  const isOfficer = role === "officer";
+  const canSeeAudit = isOfficer || role === "admin";
+  const { sendEmails, sending } = useEmailCampaign();
 
   const [vendor,          setVendor]          = useState(null);
   const [documents,       setDocuments]       = useState([]);
@@ -18,38 +29,64 @@ export default function VendorDetails() {
   const [loading,         setLoading]         = useState(true);
   const [previewDocument, setPreviewDocument] = useState(null);
 
-  useEffect(() => { fetchVendorDetails(); }, [id]); // eslint-disable-line
+  const [editing,      setEditing]      = useState(false);
+  const [reloadKey,    setReloadKey]    = useState(0);
+  const [auditVersion, setAuditVersion] = useState(0);
 
-  const fetchVendorDetails = async () => {
-    try {
-      const [vendorRes, docsRes, riskRes] = await Promise.all([
-        api.get(`/vendors/${id}/`),
-        api.get(`/vendors/${id}/documents/`),
-        // Risk profile gives us CO2 total and numerical risk_score
-        api.get(`/ai-validation/risk-profiles/?vendor=${id}`).catch(() => null),
-      ]);
+  useEffect(() => {
+    setLoading(true);
+    setRiskProfile(null);
+    setPreviewDocument(null);
+    setEditing(false);
+  }, [id]);
 
-      setVendor(vendorRes.data);
-      setDocuments(
-        Array.isArray(docsRes.data)
-          ? docsRes.data
-          : docsRes.data.results || []
-      );
+  useEffect(() => {
+    let ignore = false;
 
-      // Risk profile can come back paginated or as a single object
-      if (riskRes) {
-        const rData = riskRes.data;
-        if (Array.isArray(rData) && rData.length > 0)       setRiskProfile(rData[0]);
-        else if (rData?.results?.length > 0)                setRiskProfile(rData.results[0]);
-        else if (rData?.id)                                 setRiskProfile(rData);
+    const fetchVendorDetails = async () => {
+      try {
+        const [vendorRes, docsRes, riskRes] = await Promise.all([
+          api.get(`/vendors/${id}/`),
+          api.get(`/vendors/${id}/documents/`),
+          // Risk profile gives us CO2 total and numerical risk_score
+          api.get(`/ai-validation/risk-profiles/?vendor=${id}`).catch(() => null),
+        ]);
+        if (ignore) return;
+
+        setVendor(vendorRes.data);
+        setDocuments(
+          Array.isArray(docsRes.data)
+            ? docsRes.data
+            : docsRes.data.results || []
+        );
+
+        // Risk profile can come back paginated or as a single object
+        const rData = riskRes?.data;
+        const profile = Array.isArray(rData)
+          ? rData[0]
+          : rData?.results?.[0] || (rData?.id ? rData : null);
+        setRiskProfile(profile || null);
+      } catch {
+        if (ignore) return;
+        toast.error("Failed to load vendor details");
+        navigate(-1);
+      } finally {
+        if (!ignore) setLoading(false);
       }
-    } catch (error) {
-      console.error(error);
-      toast.error("Failed to load vendor details");
-      navigate(-1);
-    } finally {
-      setLoading(false);
-    }
+    };
+
+    fetchVendorDetails();
+    return () => { ignore = true; };
+  }, [id, reloadKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleSaved = () => {
+    setEditing(false);
+    setReloadKey((k) => k + 1);
+    setAuditVersion((v) => v + 1);
+  };
+
+  const handleEmailVendor = async () => {
+    if (await sendEmails([vendor.id])) setAuditVersion((v) => v + 1);
   };
 
   const STATUS_MAP = {
@@ -78,6 +115,7 @@ export default function VendorDetails() {
   }
 
   const pendingDocs = documents.filter((d) => d.status === "pending");
+  const expiredCount = documents.filter((d) => d.status === "expired").length;
 
 
   const rawScore     = riskProfile ? parseFloat(riskProfile.risk_score) : null;
@@ -110,6 +148,33 @@ export default function VendorDetails() {
         <p className="text-gray-600 dark:text-gray-400 mt-1">
           {vendor.industry} • {vendor.country}
         </p>
+        {isOfficer && (
+          <div className="flex flex-wrap gap-3 mt-4">
+            <button
+              type="button"
+              onClick={() => setEditing(true)}
+              disabled={editing}
+              className="border dark:border-gray-600 px-4 py-2 rounded-lg text-gray-700 dark:text-gray-300
+                disabled:opacity-50"
+            >
+              Edit vendor
+            </button>
+            <button
+              type="button"
+              onClick={handleEmailVendor}
+              disabled={sending}
+              className="bg-[#1a8f70] hover:bg-[#12654e] text-white px-4 py-2 rounded-lg disabled:opacity-50"
+            >
+              {sending ? "Sending…" : "Email vendor"}
+            </button>
+            <Link
+              to={`/officer/communication/${vendor.id}`}
+              className="border border-[#1a8f70] text-[#1a8f70] px-4 py-2 rounded-lg"
+            >
+              Open chat
+            </Link>
+          </div>
+        )}
       </div>
 
       {/* ── Summary cards ───────────────────────────────────────────── */}
@@ -144,6 +209,15 @@ export default function VendorDetails() {
           color={pendingDocs.length > 0 ? "yellow" : "gray"}
         />
       </div>
+
+      <section className="bg-white dark:bg-gray-800 border dark:border-gray-700 rounded-lg p-6">
+        <h2 className="text-xl font-semibold mb-3 text-gray-900 dark:text-white">Why this risk level</h2>
+        <ul className="list-disc pl-5 text-sm space-y-1 text-gray-600 dark:text-gray-400">
+          {riskExplanation(riskProfile, expiredCount).map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      </section>
 
       {/* ── CO2 Emissions panel ─────────────────────────────────────── */}
       <div className="bg-white dark:bg-gray-800 border dark:border-gray-700 rounded-lg p-6">
@@ -227,12 +301,21 @@ export default function VendorDetails() {
         <h2 className="text-xl font-semibold mb-4 text-gray-900 dark:text-white">
           Vendor Information
         </h2>
+        {isOfficer && editing ? (
+          <EditVendorForm
+            key={vendor.id}
+            vendor={vendor}
+            onSaved={handleSaved}
+            onCancel={() => setEditing(false)}
+          />
+        ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <DetailRow label="Contact Email" value={vendor.contact_email} />
           <DetailRow label="Country"       value={vendor.country} />
           <DetailRow label="Industry"      value={vendor.industry} />
           <DetailRow label="Last Updated"  value={formatDate(vendor.last_updated)} />
         </div>
+        )}
       </div>
 
       {/* ── Documents table ─────────────────────────────────────────── */}
@@ -249,7 +332,7 @@ export default function VendorDetails() {
             <table className="w-full text-sm">
               <thead className="bg-gray-50 dark:bg-gray-700">
                 <tr>
-                  {["Document Type", "Status", "CO₂ Extracted", "Expiry", "Uploaded", "File"].map((h) => (
+                  {["Document Type", "Status", "CO₂ Extracted", "Expiry", "Uploaded", "Uploads", "File"].map((h) => (
                     <th key={h} className="px-4 py-3 text-left text-gray-700 dark:text-gray-300">
                       {h}
                     </th>
@@ -305,6 +388,9 @@ export default function VendorDetails() {
                       <td className="px-4 py-3 text-gray-600 dark:text-gray-400">
                         {doc.uploaded_at ? formatDate(doc.uploaded_at) : "Not uploaded"}
                       </td>
+                      <td className="px-4 py-3 text-gray-600 dark:text-gray-400">
+                        {doc.upload_attempts ?? 0}
+                      </td>
                       <td className="px-4 py-3 text-center">
                         {doc.file_url ? (
                           <button
@@ -326,6 +412,10 @@ export default function VendorDetails() {
         )}
       </div>
 
+      <AIReviewOutcomes key={id} vendorId={id} />
+
+      {canSeeAudit && <AuditHistory key={`${id}-${auditVersion}`} vendorId={id} />}
+
       {/* ── Preview modal ───────────────────────────────────────────── */}
       {previewDocument && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
@@ -333,6 +423,8 @@ export default function VendorDetails() {
             <div className="p-6 border-b dark:border-gray-700 flex justify-between items-center">
               <h3 className="text-xl font-bold text-gray-900 dark:text-white">Document Details</h3>
               <button
+                type="button"
+                aria-label="Close"
                 onClick={() => setPreviewDocument(null)}
                 className="text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"
               >
@@ -349,49 +441,8 @@ export default function VendorDetails() {
                   value={previewDocument.expiry_date ? formatDate(previewDocument.expiry_date) : "—"} />
               </div>
 
-              {(previewDocument.file_url || previewDocument.file) ? (
-                <div className="border-t dark:border-gray-700 pt-4">
-                  <p className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                    File Preview
-                  </p>
-                  {previewDocument.file_url?.toLowerCase().endsWith(".pdf") ? (
-                    <iframe
-                      src={previewDocument.file_url}
-                      className="w-full h-96 border dark:border-gray-600 rounded"
-                      title="Document Preview"
-                    />
-                  ) : previewDocument.file_url?.match(/\.(jpg|jpeg|png|gif)$/i) ? (
-                    <img
-                      src={previewDocument.file_url}
-                      alt="Document"
-                      className="max-w-full max-h-96 mx-auto"
-                    />
-                  ) : (
-                    <div className="text-center py-8 text-gray-500 dark:text-gray-400">
-                      Preview not available for this file type
-                    </div>
-                  )}
-                  <div className="mt-4 flex gap-3">
-                    {previewDocument.file_url && (
-                      <a
-                        href={previewDocument.file_url}
-                        target="_blank" rel="noopener noreferrer"
-                        className="flex-1 text-center bg-[#1a8f70] text-white px-4 py-2 rounded-md hover:bg-[#12654e]"
-                      >
-                        Open in New Tab
-                      </a>
-                    )}
-                    {previewDocument.download_url && (
-                      <a
-                        href={previewDocument.download_url}
-                        className="flex-1 text-center border border-[#1a8f70] text-[#1a8f70]
-                          px-4 py-2 rounded-md hover:bg-gray-50 dark:hover:bg-gray-700"
-                      >
-                        Download
-                      </a>
-                    )}
-                  </div>
-                </div>
+              {previewDocument.file_url ? (
+                <DocumentFilePreview key={previewDocument.id} document={previewDocument} />
               ) : (
                 <div className="text-center py-8 text-gray-500 dark:text-gray-400">
                   No file uploaded yet

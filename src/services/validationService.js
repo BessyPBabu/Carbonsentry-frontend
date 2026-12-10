@@ -59,6 +59,22 @@ export const validationService = {
     return response.data.results || response.data;
   },
 
+  getAllValidationsByVendor: async (vendorId) => {
+    const validations = [];
+    let page = 1;
+    let data;
+    do {
+      const response = await api.get('/ai-validation/validations/', {
+        params: { vendor: vendorId, page }
+      });
+      data = response.data;
+      if (Array.isArray(data)) return data;
+      validations.push(...(data.results || []));
+      page += 1;
+    } while (data.next);
+    return validations;
+  },
+
   getLatestReviewByVendor: async (vendorId) => {
     const response = await api.get('/ai-validation/manual-reviews/', {
       params: { vendor: vendorId, status: 'resolved' }

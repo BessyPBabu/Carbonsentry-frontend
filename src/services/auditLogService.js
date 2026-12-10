@@ -11,6 +11,7 @@ const auditLogService = {
         if (filters.dateTo)     params.date_to     = filters.dateTo;
         if (filters.page)       params.page        = filters.page;
         if (filters.page_size)  params.page_size   = filters.page_size;
+        if (filters.vendor)     params.vendor      = filters.vendor;
 
         const res = await api.get('/audit_logs/', { params });
         return res.data;

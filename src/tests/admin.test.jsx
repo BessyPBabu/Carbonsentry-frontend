@@ -85,7 +85,8 @@ describe("AdminDashboard", () => {
   it("fetches risk profiles on mount", async () => {
     wrap(<AdminDashboard />);
     await waitFor(() =>
-      expect(mockGet).toHaveBeenCalledWith(expect.stringContaining("risk-profiles"))
+      expect(mockGet).toHaveBeenCalledWith(
+        expect.stringContaining("risk-profiles"), expect.anything())
     );
   });
 
@@ -94,10 +95,12 @@ describe("AdminDashboard", () => {
     await screen.findByText(/risk summary/i);
   });
 
-  const mockProfiles = (profiles) =>
+  const mockProfiles = (profiles, average_risk_score = null) =>
     mockGet.mockImplementation((url) =>
       Promise.resolve({
-        data: url.includes("risk-profiles") ? profiles : { results: [], count: 0 },
+        data: url.includes("risk-profiles")
+          ? { results: profiles, count: profiles.length, average_risk_score }
+          : { results: [], count: 0 },
       })
     );
 
@@ -106,7 +109,7 @@ describe("AdminDashboard", () => {
       { id: "p1", vendor_name: "Scored A", risk_level: "critical", risk_score: "80.00" },
       { id: "p2", vendor_name: "Scored B", risk_level: "medium",   risk_score: "40.00" },
       { id: "p3", vendor_name: "Unassessed", risk_level: "unknown", risk_score: null },
-    ]);
+    ], 60);
     wrap(<AdminDashboard />);
     const label = await screen.findByText("Avg Risk Score:");
     expect(label.nextElementSibling).toHaveTextContent("3.0 / 5");
@@ -116,7 +119,7 @@ describe("AdminDashboard", () => {
     mockProfiles([
       { id: "p1", vendor_name: "Zero", risk_level: "low",      risk_score: "0.00" },
       { id: "p2", vendor_name: "Full", risk_level: "critical", risk_score: "100.00" },
-    ]);
+    ], 50);
     wrap(<AdminDashboard />);
     const label = await screen.findByText("Avg Risk Score:");
     expect(label.nextElementSibling).toHaveTextContent("2.5 / 5");

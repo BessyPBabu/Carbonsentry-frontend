@@ -2,9 +2,26 @@ import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
 import api from "../../../services/api";
+import { useEmailCampaign } from "../../../hooks/useEmailCampaign";
+import { getApiErrorMessage } from "../../../utils/apiErrors";
+
+const TEMPLATE_CSV =
+  "name,contact_email,industry,country\nAcme Ltd,contact@acme.example,Manufacturing,India\n";
+
+const downloadTemplate = () => {
+  const url = URL.createObjectURL(new Blob([TEMPLATE_CSV], { type: "text/csv" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "vendors_template.csv";
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+};
 
 export default function BulkUpload() {
   const navigate = useNavigate();
+  const { sendEmails: sendCampaign, sending } = useEmailCampaign();
 
   /* -------------------- State -------------------- */
   const [file, setFile] = useState(null);
@@ -73,41 +90,20 @@ export default function BulkUpload() {
         toast.warning(`${res.data.failure_count} vendors failed to create`);
       }
     } catch (err) {
-      console.error("Upload failed", err);
-
-      let errorMessage = "Upload failed";
-      if (err.response?.data) {
-        const data = err.response.data;
-        if (data.error) errorMessage = data.error;
-        else if (typeof data === "string") errorMessage = data;
-      }
-
-      toast.error(errorMessage);
+      toast.error(getApiErrorMessage(err, "Upload failed"));
     } finally {
       setLoading(false);
     }
   };
 
-  const handleSendBulkEmails = async () => {
-    try {
-      await api.post("/vendors/send-emails/", {
-        vendor_ids: uploadedVendorIds,
-      });
-
-      toast.success(
-        `Document request emails sent to ${uploadedVendorIds.length} vendors`
-      );
-      setShowEmailConfirmation(false);
-      navigate("/officer/vendors");
-    } catch (err) {
-      console.error("Failed to send emails", err);
-      toast.error("Failed to send emails");
-    }
+  // stay on the page when there are row errors still to read
+  const closeEmailModal = () => {
+    setShowEmailConfirmation(false);
+    if (errors.length === 0) navigate("/officer/vendors");
   };
 
-  const handleSkipBulkEmails = () => {
-    setShowEmailConfirmation(false);
-    navigate("/officer/vendors");
+  const handleSendBulkEmails = async () => {
+    if (await sendCampaign(uploadedVendorIds)) closeEmailModal();
   };
 
   /* -------------------- Render -------------------- */
@@ -133,6 +129,22 @@ export default function BulkUpload() {
       <div className="max-w-3xl">
         {/* Upload Card */}
         <div className="bg-white border rounded-lg p-8 mb-6">
+          <div className="mb-6 text-sm text-gray-700">
+            <p className="font-medium mb-1">Template columns (all required)</p>
+            <p className="font-mono mb-2">name, contact_email, industry, country</p>
+            <ul className="list-disc pl-5 text-gray-600 mb-2">
+              <li>Up to 5000 rows and 10MB, UTF-8 encoded</li>
+              <li>Industry is matched by name, or created for your organization</li>
+            </ul>
+            <button
+              type="button"
+              onClick={downloadTemplate}
+              className="text-[#1a8f70] font-medium hover:underline"
+            >
+              Download template
+            </button>
+          </div>
+
           <div className="mb-6">
             <label className="block text-sm font-medium text-gray-700 mb-2">
               CSV File <span className="text-red-500">*</span>
@@ -235,7 +247,7 @@ export default function BulkUpload() {
             </h3>
 
             <ul className="space-y-2 max-h-96 overflow-y-auto">
-              {errors.slice(0, 20).map((err, index) => (
+              {errors.map((err, index) => (
                 <li
                   key={index}
                   className="p-3 bg-red-50 border border-red-100 rounded"
@@ -269,16 +281,18 @@ export default function BulkUpload() {
 
             <div className="flex gap-3">
               <button
-                onClick={handleSkipBulkEmails}
-                className="flex-1 border px-4 py-2 rounded-md"
+                onClick={closeEmailModal}
+                disabled={sending}
+                className="flex-1 border px-4 py-2 rounded-md disabled:opacity-50"
               >
                 Skip
               </button>
               <button
                 onClick={handleSendBulkEmails}
-                className="flex-1 bg-[#1a8f70] text-white px-4 py-2 rounded-md"
+                disabled={sending}
+                className="flex-1 bg-[#1a8f70] text-white px-4 py-2 rounded-md disabled:opacity-50"
               >
-                Send Emails
+                {sending ? "Sending..." : "Send Emails"}
               </button>
             </div>
           </div>

@@ -1,12 +1,11 @@
 import React, { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
 import api from "../../services/api";
 import EmissionsOverview from "../../components/Dashboard/EmissionsOverview";
 import { highRiskReason } from "../../utils/riskReasons";
+import { countOf } from "../../utils/apiCounts";
 
 export default function AdminDashboard() {
-    const navigate = useNavigate();
     const [loading, setLoading] = useState(true);
 
     const [stats, setStats] = useState({
@@ -19,7 +18,6 @@ export default function AdminDashboard() {
     const [riskSummary, setRiskSummary] = useState({
         complianceRate: 0,
         vendorsWithExpiredDocs: 0,
-        aiReviewQueueItems: 0,
         avgRiskScore: null,
     });
 
@@ -43,97 +41,64 @@ export default function AdminDashboard() {
 
     const fetchDashboardData = async () => {
         try {
-            const [vendorsRes, docsRes, riskRes, reviewsRes, reportsRes, auditRes] =
-                await Promise.allSettled([
-                    api.get("/vendors/"),
-                    api.get("/vendors/documents/"),
-                    api.get("/ai-validation/risk-profiles/"),
-                    api.get("/ai-validation/manual-reviews/", {
-                        params: { status: "pending" },
-                    }),
-                    api.get("/reports/"),
-                    api.get("/audit_logs/"),
-                ]);
+            const countVendors = (params) =>
+                api.get("/vendors/", { params: { ...params, page_size: 1 } });
 
-            const vendors =
-                vendorsRes.status === "fulfilled"
-                    ? vendorsRes.value.data.results || vendorsRes.value.data || []
+            const [
+                vendorsRes, compliantRes, highRes, criticalRes, expiredVendorsRes,
+                pendingDocsRes, expiredDocsRes, riskRes,
+                reportsRes, pendingReportsRes, auditRes,
+            ] = await Promise.allSettled([
+                countVendors({}),
+                countVendors({ compliance_status: "compliant" }),
+                countVendors({ risk_level: "high" }),
+                countVendors({ risk_level: "critical" }),
+                countVendors({ document_status: "expired" }),
+                api.get("/vendors/documents/", { params: { status: "pending", page_size: 1 } }),
+                api.get("/vendors/documents/", { params: { status: "expired", page_size: 200 } }),
+                api.get("/ai-validation/risk-profiles/", { params: { page_size: 200 } }),
+                api.get("/reports/"),
+                api.get("/reports/", { params: { status: "generated" } }),
+                api.get("/audit_logs/"),
+            ]);
+
+            const expiredDocs =
+                expiredDocsRes.status === "fulfilled"
+                    ? expiredDocsRes.value.data.results || expiredDocsRes.value.data
                     : [];
 
-            const documents =
-                docsRes.status === "fulfilled"
-                    ? docsRes.value.data.results || docsRes.value.data || []
-                    : [];
-
-            const profiles =
-                riskRes.status === "fulfilled"
-                    ? riskRes.value.data.results || riskRes.value.data || []
-                    : [];
-
-            const reviews =
-                reviewsRes.status === "fulfilled"
-                    ? reviewsRes.value.data.results || reviewsRes.value.data || []
-                    : [];
-
-            const reports =
-                reportsRes.status === "fulfilled"
-                    ? reportsRes.value.data.results || reportsRes.value.data || []
-                    : [];
+            const riskData =
+                riskRes.status === "fulfilled" ? riskRes.value.data : {};
+            const profiles = riskData.results || (Array.isArray(riskData) ? riskData : []);
 
             const auditLogs =
                 auditRes.status === "fulfilled"
                     ? auditRes.value.data.results || auditRes.value.data || []
                     : [];
 
-            const compliant = vendors.filter(
-                (v) => v.compliance_status === "compliant"
-            ).length;
-
-            const pending = documents.filter((d) => d.status === "pending").length;
-
-            const highRisk = vendors.filter((v) =>
-                ["high", "critical"].includes(v.risk_level)
-            ).length;
+            const total = countOf(vendorsRes);
+            const compliant = countOf(compliantRes);
 
             setStats({
-                totalVendors: vendors.length,
+                totalVendors: total,
                 compliantVendors: compliant,
-                pendingDocuments: pending,
-                highRiskVendors: highRisk,
+                pendingDocuments: countOf(pendingDocsRes),
+                highRiskVendors: countOf(highRes) + countOf(criticalRes),
             });
 
-            const rate =
-                vendors.length > 0
-                    ? Math.round((compliant / vendors.length) * 100)
-                    : 0;
-
             const expiredVendorIds = new Set(
-                documents
-                    .filter((d) => d.status === "expired")
-                    .map((d) => d.vendor_id)
-                    .filter(Boolean)
+                expiredDocs.map((d) => d.vendor_id).filter(Boolean)
             );
-            const expiredVendors = expiredVendorIds.size;
 
-            const scores = profiles
-                .filter((p) => p.risk_score !== null && p.risk_score !== undefined)
-                .map((p) => parseFloat(p.risk_score))
-                .filter((n) => !isNaN(n));
-
-            const avgScore =
-                scores.length > 0
-                    ? (
-                          scores.reduce((s, n) => s + n, 0) /
-                          scores.length /
-                          20
-                      ).toFixed(1)
-                    : null;
+            const average = riskData.average_risk_score;
 
             setRiskSummary({
-                complianceRate: rate,
-                vendorsWithExpiredDocs: expiredVendors,
-                aiReviewQueueItems: reviews.length,
-                avgRiskScore: avgScore,
+                complianceRate: total > 0 ? Math.round((compliant / total) * 100) : 0,
+                vendorsWithExpiredDocs: countOf(expiredVendorsRes),
+                avgRiskScore:
+                    average === null || average === undefined
+                        ? null
+                        : (Number(average) / 20).toFixed(1),
             });
 
             setHighRiskList(
@@ -150,10 +115,8 @@ export default function AdminDashboard() {
             );
 
             setReportsStats({
-                generated: reports.length,
-                pendingApprovals: reports.filter(
-                    (r) => r.status === "generated"
-                ).length,
+                generated: countOf(reportsRes),
+                pendingApprovals: countOf(pendingReportsRes),
             });
 
             setRecentActivity(
@@ -172,16 +135,17 @@ export default function AdminDashboard() {
                 })
             );
 
-            try {
-                const usersRes = await api.get("/accounts/users/");
-                const users = usersRes.data.results || usersRes.data || [];
+            const [usersRes, officersRes, viewersRes] = await Promise.allSettled([
+                api.get("/accounts/users/"),
+                api.get("/accounts/users/", { params: { role: "officer" } }),
+                api.get("/accounts/users/", { params: { role: "viewer" } }),
+            ]);
 
-                setUserOverview({
-                    totalUsers: users.length,
-                    officers: users.filter((u) => u.role === "officer").length,
-                    viewers: users.filter((u) => u.role === "viewer").length,
-                });
-            } catch {}
+            setUserOverview({
+                totalUsers: countOf(usersRes),
+                officers: countOf(officersRes),
+                viewers: countOf(viewersRes),
+            });
 
         } catch (err) {
             console.error("AdminDashboard.fetchDashboardData:", err);
@@ -252,13 +216,6 @@ export default function AdminDashboard() {
                         <Row
                             label="Vendors with Expired Docs:"
                             value={riskSummary.vendorsWithExpiredDocs}
-                        />
-
-                        <Row
-                            label="AI Review Queue:"
-                            value={riskSummary.aiReviewQueueItems}
-                            valueClass="text-orange-600 font-semibold cursor-pointer hover:underline"
-                            onClick={() => navigate("/admin/risk-analysis")}
                         />
 
                         <Row

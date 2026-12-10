@@ -2,9 +2,19 @@ import api from './api';
 
 export const riskService = {
   getAllRiskProfiles: async (params = {}) => {
-    const response = await api.get('/ai-validation/risk-profiles/', { params });
-    const data = response.data;
-    return Array.isArray(data) ? data : (data.results || []);
+    const profiles = [];
+    let page = 1;
+    let data;
+    do {
+      const response = await api.get('/ai-validation/risk-profiles/', {
+        params: { ...params, page, page_size: 200 }
+      });
+      data = response.data;
+      if (Array.isArray(data)) return data;
+      profiles.push(...(data.results || []));
+      page += 1;
+    } while (data.next);
+    return profiles;
   },
 
   getVendorRiskProfile: async (vendorId) => {

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { toast } from "react-toastify";
 import api from "../../services/api";
+import { countOf } from "../../utils/apiCounts";
 
 export default function ViewerDashboard() {
   const [loading, setLoading] = useState(true);
@@ -17,11 +18,7 @@ export default function ViewerDashboard() {
     flaggedForReview:   0,
   });
 
-  // FIX: actually fetched from the reports API instead of hardcoded zeros
-  const [reports, setReports] = useState({
-    generated:       0,
-    pendingApprovals: 0,
-  });
+  const [approvedReports, setApprovedReports] = useState(0);
 
   useEffect(() => {
     fetchViewerDashboardData();
@@ -29,61 +26,36 @@ export default function ViewerDashboard() {
 
   const fetchViewerDashboardData = async () => {
     try {
-      const [vendorsRes, docsRes, reportsRes] = await Promise.allSettled([
-        api.get("/vendors/"),
-        api.get("/vendors/documents/"),
-        api.get("/reports/"),
+      const countVendors = (params) =>
+        api.get("/vendors/", { params: { ...params, page_size: 1 } });
+      const countDocuments = (status) =>
+        api.get("/vendors/documents/", { params: { status, page_size: 1 } });
+
+      const [
+        vendorsRes, highRes, criticalRes,
+        uploadedRes, validRes, pendingRes, flaggedRes, reportsRes,
+      ] = await Promise.allSettled([
+        countVendors({}),
+        countVendors({ risk_level: "high" }),
+        countVendors({ risk_level: "critical" }),
+        countDocuments("uploaded"),
+        countDocuments("valid"),
+        countDocuments("pending"),
+        countDocuments("flagged"),
+        api.get("/reports/", { params: { status: "approved" } }),
       ]);
 
-      // ── Vendors ──
-      const vendors =
-        vendorsRes.status === "fulfilled"
-          ? vendorsRes.value.data.results || vendorsRes.value.data || []
-          : [];
-
-      // ── Documents ──
-      const documents =
-        docsRes.status === "fulfilled"
-          ? docsRes.value.data.results || docsRes.value.data || []
-          : [];
-
-      const uploadedDocuments = documents.filter((d) =>
-        ["uploaded", "valid"].includes(d.status)
-      ).length;
-
-      const pendingDocuments = documents.filter(
-        (d) => d.status === "pending"
-      ).length;
-
-      // High-risk: vendors that have at least one flagged/expired/invalid doc
-      const riskVendorIds = new Set(
-        documents
-          .filter((d) => ["flagged", "expired", "invalid"].includes(d.status))
-          .map((d) => d.vendor_id)
-          .filter(Boolean)
-      );
-      const highRiskVendors = riskVendorIds.size;
-
-      // ── AI health ──
-      const documentsValidated = documents.filter(
-        (d) => d.status === "valid"
-      ).length;
-      const flaggedForReview = documents.filter(
-        (d) => d.status === "flagged"
-      ).length;
-
-      // ── Reports ──
-      const reportList =
-        reportsRes.status === "fulfilled"
-          ? reportsRes.value.data.results || reportsRes.value.data || []
-          : [];
-
-      setStats({ totalVendors: vendors.length, uploadedDocuments, pendingDocuments, highRiskVendors });
-      setAiHealth({ documentsValidated, flaggedForReview });
-      setReports({
-        generated:        reportList.filter((r) => r.status === "approved").length,
-        pendingApprovals: reportList.filter((r) => r.status === "generated").length,
+      setStats({
+        totalVendors:      countOf(vendorsRes),
+        uploadedDocuments: countOf(uploadedRes) + countOf(validRes),
+        pendingDocuments:  countOf(pendingRes),
+        highRiskVendors:   countOf(highRes) + countOf(criticalRes),
       });
+      setAiHealth({
+        documentsValidated: countOf(validRes),
+        flaggedForReview:   countOf(flaggedRes),
+      });
+      setApprovedReports(countOf(reportsRes));
     } catch (error) {
       console.error("Viewer dashboard fetch failed:", error);
       toast.error("Failed to load dashboard data");
@@ -144,12 +116,7 @@ export default function ViewerDashboard() {
             Reports
           </h3>
           <div className="space-y-3">
-            <InfoRow label="Approved Reports"  value={reports.generated} />
-            <InfoRow
-              label="Pending Approvals"
-              value={reports.pendingApprovals}
-              valueClass="font-bold text-yellow-600 dark:text-yellow-400"
-            />
+            <InfoRow label="Approved Reports"  value={approvedReports} />
           </div>
         </div>
       </div>
