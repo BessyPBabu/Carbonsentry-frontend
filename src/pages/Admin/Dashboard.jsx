@@ -2,6 +2,8 @@ import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
 import api from "../../services/api";
+import EmissionsOverview from "../../components/Dashboard/EmissionsOverview";
+import { highRiskReason } from "../../utils/riskReasons";
 
 export default function AdminDashboard() {
     const navigate = useNavigate();
@@ -105,14 +107,13 @@ export default function AdminDashboard() {
                     ? Math.round((compliant / vendors.length) * 100)
                     : 0;
 
-            const expiredVendors = [
-                ...new Set(
-                    documents
-                        .filter((d) => d.status === "expired")
-                        .map((d) => d.vendor_id)
-                        .filter(Boolean)
-                ),
-            ].length;
+            const expiredVendorIds = new Set(
+                documents
+                    .filter((d) => d.status === "expired")
+                    .map((d) => d.vendor_id)
+                    .filter(Boolean)
+            );
+            const expiredVendors = expiredVendorIds.size;
 
             const scores = profiles
                 .filter((p) => p.risk_score !== null && p.risk_score !== undefined)
@@ -144,12 +145,7 @@ export default function AdminDashboard() {
                     .map((p) => ({
                         vendor: p.vendor_name,
                         riskLevel: p.risk_level,
-                        reason:
-                            p.flagged_documents > 0
-                                ? "Flagged documents"
-                                : p.exceeds_threshold
-                                ? "Exceeds emission threshold"
-                                : "High risk score",
+                        reason: highRiskReason(p, expiredVendorIds),
                     }))
             );
 
@@ -235,6 +231,8 @@ export default function AdminDashboard() {
                     color="red"
                 />
             </div>
+
+            <EmissionsOverview />
 
             {/* Risk Summary */}
 

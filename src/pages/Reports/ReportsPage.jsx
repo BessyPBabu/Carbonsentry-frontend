@@ -39,7 +39,7 @@ export default function ReportsPage() {
 
     const [filters, setFilters] = useState({ report_type: '', status: '' });
 
-    const basePath = role === 'admin' ? '/admin' : '/officer';
+    const basePath = `/${role}`;
 
     const fetchReports = useCallback(async () => {
         try {

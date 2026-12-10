@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { toast } from "react-toastify";
+import ResendVerification from "../../components/Auth/ResendVerification";
 
 export default function Login() {
   const navigate = useNavigate();
@@ -10,6 +11,7 @@ export default function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [unverifiedEmail, setUnverifiedEmail] = useState("");
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -21,6 +23,7 @@ export default function Login() {
 
     try {
       setSubmitting(true);
+      setUnverifiedEmail("");
 
       const result = await login(email, password);
 
@@ -44,11 +47,17 @@ export default function Login() {
         "Please verify your organization email before logging in. Check your inbox for the verification link.",
         { autoClose: 7000 }
       );
+      setUnverifiedEmail(error.response.data.email || email.trim().toLowerCase());
       return;
     }
 
     if (error.response?.status === 401) {
-        toast.error("Invalid email or password");
+        toast.error(error.response.data?.detail || "Invalid email or password");
+        return;
+    }
+
+    if (!error.response && (error.request || error.message === "Network error")) {
+        toast.error("Network error. Please check your connection and try again.");
         return;
     }
 
@@ -132,6 +141,15 @@ export default function Login() {
               {submitting ? "Logging in…" : "Login"}
             </button>
           </form>
+
+          {unverifiedEmail && (
+            <div className="mt-4">
+              <p className="text-sm text-gray-700 mb-2">
+                Your organization email is not verified yet.
+              </p>
+              <ResendVerification key={unverifiedEmail} email={unverifiedEmail} />
+            </div>
+          )}
 
           <div className="text-center mt-6 text-sm">
             <Link

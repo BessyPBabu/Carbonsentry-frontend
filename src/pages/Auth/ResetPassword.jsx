@@ -1,7 +1,8 @@
 import React, { useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import api from "../../services/api";
+import { getApiErrorMessage } from "../../utils/apiErrors";
 
 export default function ResetPassword() {
   const navigate = useNavigate();
@@ -16,12 +17,14 @@ export default function ResetPassword() {
   const [newPassword,     setNewPassword]      = useState("");
   const [confirmPassword, setConfirmPassword]  = useState("");
   const [error,           setError]            = useState("");
+  const [linkInvalid,     setLinkInvalid]      = useState(false);
   const [success,         setSuccess]          = useState(false);
   const [loading,         setLoading]          = useState(false);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
+    setLinkInvalid(false);
 
     if (newPassword !== confirmPassword) {
       setError("Passwords do not match");
@@ -66,11 +69,9 @@ export default function ResetPassword() {
           "Current password is incorrect"
         );
       } else {
-        setError(
-          data?.detail ||
-          data?.error  ||
-          "Reset link is invalid or expired"
-        );
+        setError(getApiErrorMessage(err, "Reset link is invalid or expired"));
+        // a 400 that is not about the password means the uid/token was rejected
+        setLinkInvalid(err?.response?.status === 400 && !data?.password);
       }
     } finally {
       setLoading(false);
@@ -117,6 +118,11 @@ export default function ResetPassword() {
           {error && (
             <div className="bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-700 text-red-700 dark:text-red-300 px-4 py-3 rounded-lg mb-6">
               {error}
+              {linkInvalid && (
+                <Link to="/forgot-password" className="block mt-2 font-medium underline">
+                  Request a new link
+                </Link>
+              )}
             </div>
           )}
 

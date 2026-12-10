@@ -64,10 +64,9 @@ describe("AuthContext", () => {
     expect(screen.getByTestId("org").textContent).toBe("Test Org");
   });
 
-  it("clears storage when the stored access token is expired", async () => {
+  it("clears storage when the access token is expired and there is no refresh token", async () => {
     const token = makeJwt({ role: "officer", exp: Math.floor(Date.now() / 1000) - 10 });
     localStorage.setItem("access", token);
-    localStorage.setItem("refresh", "refresh-tok");
 
     render(<AuthProvider><Consumer /></AuthProvider>);
     await waitFor(() => expect(screen.getByTestId("loading").textContent).toBe("false"));

@@ -365,9 +365,9 @@ describe("ProtectedRoute", () => {
     expect(screen.getByText(/force change password/i)).toBeInTheDocument();
   });
 
-  it("does NOT redirect admin with must_change_password", () => {
+  it("redirects admin with must_change_password to force-change", () => {
     renderRoute({ isAuthenticated: true, role: "admin", allowedRoles: ["admin"], mustChange: true });
-    expect(screen.getByText(/protected content/i)).toBeInTheDocument();
+    expect(screen.getByText(/force change password/i)).toBeInTheDocument();
   });
 });
 

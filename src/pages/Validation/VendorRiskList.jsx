@@ -35,7 +35,7 @@ const VendorRiskList = () => {
   const [loading, setLoading]           = useState(true);
   const [filter, setFilter]             = useState('all');
 
-  const basePath = role === 'admin' ? '/admin' : '/officer';
+  const basePath = `/${role}`;
 
   useEffect(() => {
     fetchRiskProfiles();

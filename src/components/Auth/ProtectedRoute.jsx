@@ -18,7 +18,6 @@ export default function ProtectedRoute({ children, allowedRoles }) {
   }
 
   if (
-    (role === "officer" || role === "viewer") &&
     user?.must_change_password &&
     location.pathname !== "/force-change-password"
   ) {

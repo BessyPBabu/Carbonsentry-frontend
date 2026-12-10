@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { jwtDecode } from "jwt-decode";
 import api from "../services/api";
+import { isTransientError } from "../utils/apiErrors";
 
 const AuthContext = createContext(null);
 const BROADCAST_CHANNEL = "carbonsentry_auth";
@@ -57,6 +58,8 @@ export function AuthProvider({ children }) {
   const loadUser = async () => {
     const res = await api.get("accounts/users/me/");
     setUser(res.data);
+    // the server's role wins: "user" becomes the real role after a password change
+    if (res.data.role) setRole(res.data.role);
     return res.data;
   };
 
@@ -81,20 +84,29 @@ export function AuthProvider({ children }) {
       try {
         const decoded = jwtDecode(access);
 
-        if (decoded.exp * 1000 < Date.now()) {
+        const expired = decoded.exp * 1000 < Date.now();
+        if (expired && !localStorage.getItem("refresh")) {
           _clearAll();
           setLoading(false);
           return;
         }
 
-        setIsAuthenticated(true);
-        setRole(decoded.role);
+        if (!expired) {
+          setIsAuthenticated(true);
+          setRole(decoded.role);
+        }
         // load user + org for every role
-        await loadUser();
+        // (when expired, the api interceptor refreshes the token on this call)
+        const me = await loadUser();
+        if (expired) {
+          setIsAuthenticated(true);
+          setRole(me.role);
+        }
         await loadOrganization();
       } catch (err) {
         console.error("AuthContext.init:", err);
-        _clearAll();
+        // network / server trouble says nothing about the tokens: keep them
+        if (!isTransientError(err)) _clearAll();
       } finally {
         setLoading(false);
       }

@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
 import api from "../../services/api";
+import { getApiErrorMessage } from "../../utils/apiErrors";
 
 export default function AddUser() {
   const navigate = useNavigate();
@@ -38,13 +39,12 @@ export default function AddUser() {
       }
 
       await api.post("/accounts/users/add/", payload);
-      toast.success("User created successfully");
+      toast.success(
+        "User created. The invite email is being sent; if it fails, the user list will show it."
+      );
       navigate("/admin/user-management");
     } catch (err) {
-      const errorMsg = err?.response?.data?.email?.[0] 
-        || err?.response?.data?.detail 
-        || "Failed to create user. Please check inputs.";
-      toast.error(errorMsg);
+      toast.error(getApiErrorMessage(err, "Failed to create user. Please check inputs."));
     } finally {
       setLoading(false);
     }
@@ -107,7 +107,8 @@ export default function AddUser() {
               className="w-full px-4 py-2 border border-gray-300 rounded-md text-gray-700 placeholder:text-gray-400"
             />
             <p className="text-xs text-gray-500 mt-1">
-              If left empty, a temporary password will be sent via email
+              An invite email with a set-password link is always sent. The user stays
+              pending until they set their own password.
             </p>
           </div>
 

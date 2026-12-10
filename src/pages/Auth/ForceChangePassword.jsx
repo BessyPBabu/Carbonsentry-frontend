@@ -102,16 +102,22 @@ export default function ForceChangePassword() {
         new_password: formData.new_password,
       });
 
+      // the server revokes all earlier sessions and issues this one a new pair
+      if (response.data?.refresh) {
+        localStorage.setItem("access", response.data.access);
+        localStorage.setItem("refresh", response.data.refresh);
+      }
+
       toast.success("Password changed successfully! Redirecting to your dashboard...", {
         autoClose: 2000,
       });
 
-      // Reload user data to get updated is_active and must_change_password status
-      if (loadUser) {
-        await loadUser();
-      }
+      // Reload user data to get updated role, is_active and must_change_password
+      const me = loadUser ? await loadUser() : null;
 
-      const redirectUrl = response.data?.redirect_url || getDashboardUrl(response.data?.user?.role || user?.role);
+      const redirectUrl = me?.role
+        ? getDashboardUrl(me.role)
+        : response.data?.redirect_url || getDashboardUrl(response.data?.user?.role || user?.role);
 
       // Navigate to dashboard after short delay
       setTimeout(() => {
