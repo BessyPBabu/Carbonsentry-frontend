@@ -257,7 +257,7 @@ export default function VendorDetails() {
               .slice(0, 2)
               .map((doc) => {
                 const co2  = doc.validation?.metadata?.co2_value;
-                const unit = doc.validation?.metadata?.co2_unit || "tonnes";
+                const unit = doc.validation?.metadata?.co2_unit || "unit unknown";
                 return (
                   <div key={doc.id} className="bg-gray-50 dark:bg-gray-700/50 rounded-lg p-4">
                     <p className="text-xs text-gray-500 dark:text-gray-400 mb-1 truncate">
@@ -342,7 +342,7 @@ export default function VendorDetails() {
               <tbody>
                 {documents.map((doc) => {
                   const co2Val  = doc.validation?.metadata?.co2_value               ?? null;
-                  const co2Unit = doc.validation?.metadata?.co2_unit                ?? "tonnes";
+                  const co2Unit = doc.validation?.metadata?.co2_unit                || "unit unknown";
                   const co2Conf = doc.validation?.metadata?.co2_extraction_confidence ?? null;
 
                   return (

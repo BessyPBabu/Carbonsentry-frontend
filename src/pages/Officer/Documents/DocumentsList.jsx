@@ -363,7 +363,7 @@ export default function DocumentsList() {
                             Validating…
                           </span>
                         )}
-                        {doc.validation?.status === "completed" && !doc.validation?.requires_manual_review && (
+                        {doc.validation?.status === "completed" && !doc.validation?.requires_manual_review && doc.status !== "expired" && (
                           <span className="px-2 py-0.5 text-xs bg-green-100 text-green-600 rounded-full">
                             Validated ✓
                           </span>

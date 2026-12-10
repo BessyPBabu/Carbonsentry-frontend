@@ -406,7 +406,7 @@ function VendorComplianceContent({ data }) {
                     <div className="mt-4">
                         <p className="text-sm font-medium text-gray-700 mb-2">Document Detail</p>
                         <DataTable
-                            headers={['Document Type', 'Status', 'Confidence', 'CO₂ (tonnes)', 'Assurance']}
+                            headers={['Document Type', 'Status', 'Confidence', 'CO₂', 'Assurance']}
                             rows={docs.map((d, i) => {
                                 const meta = [
                                     text(d.issuing_authority, null),
@@ -431,7 +431,7 @@ function VendorComplianceContent({ data }) {
                                     <StatusPill key={`${d.document_type}-${i}`} value={d.document_status} />,
                                     confidence !== null ? `${confidence.toFixed(1)}%` : '—',
                                     co2 !== null
-                                        ? `${co2.toLocaleString("en-US")}${text(d.co2_unit, null) ? ` ${d.co2_unit}` : ''}`
+                                        ? `${co2.toLocaleString("en-US")} ${text(d.co2_unit, 'unit unknown')}`
                                         : '—',
                                     d.assurance_met
                                         ? <span className="text-green-600 text-xs font-medium">Met</span>
