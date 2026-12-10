@@ -199,7 +199,8 @@ describe("ReportPreview", () => {
     await screen.findByText("Q1 Compliance");
   });
 
-  it("shows Approve Report button for generated report (non-viewer)", async () => {
+  it("shows Approve Report button for generated report (admin)", async () => {
+    mockAdmin();
     reportService.getReportById.mockResolvedValueOnce({
       id: "r1", title: "Q1", status: "generated",
       report_type: "compliance_summary", generated_by_name: "O",

@@ -17,8 +17,9 @@ export default function ProtectedRoute({ children, allowedRoles }) {
     return <Navigate to="/login" replace />;
   }
 
+  // role "user" is a pending account: the backend only lets it set a password
   if (
-    user?.must_change_password &&
+    (user?.must_change_password || role === "user") &&
     location.pathname !== "/force-change-password"
   ) {
     return <Navigate to="/force-change-password" replace />;

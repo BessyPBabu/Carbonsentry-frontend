@@ -100,7 +100,7 @@ export default function ReportsPage() {
                     <h1 className="text-3xl font-bold text-gray-900">Reports</h1>
                     <p className="text-gray-500 mt-1 text-sm">Generate and manage compliance reports</p>
                 </div>
-                {role !== 'viewer' && (
+                {role === 'officer' && (
                     <button
                         onClick={() => setShowGenerateModal(true)}
                         className="px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-colors"
@@ -167,7 +167,7 @@ export default function ReportsPage() {
                 ) : reports.length === 0 ? (
                     <div className="flex flex-col items-center justify-center py-16 text-gray-400 text-sm gap-3">
                         <p>No reports found.</p>
-                        {role !== 'viewer' && (
+                        {role === 'officer' && (
                             <button
                                 onClick={() => setShowGenerateModal(true)}
                                 className="text-emerald-600 hover:underline text-sm"
@@ -262,7 +262,7 @@ function ReportCard({ report, role, basePath, downloadingId, onView, onDownloadP
                         </button>
                     )}
 
-                    {role !== 'viewer' && report.status !== 'approved' && (
+                    {role === 'officer' && report.status !== 'approved' && (
                         <button
                             onClick={onDelete}
                             className="px-3 py-1.5 text-sm text-red-600 border border-red-200
