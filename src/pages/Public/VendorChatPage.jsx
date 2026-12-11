@@ -1,6 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams } from 'react-router-dom';
+import { toast } from 'react-toastify';
 import communicationService from '../../services/communicationService';
+import useMessageHistory from '../../hooks/useMessageHistory';
+import LoadOlderButton from '../../components/Common/LoadOlderButton';
 
 const formatTime = (iso) => {
     if (!iso) return '';
@@ -25,6 +28,9 @@ const STATE = {
     EXPIRED:      'expired',
     DISCONNECTED: 'disconnected',
 };
+
+// OTP session secret: per tab, keyed by chat token. Never put it in a URL or log it.
+const sessionKey = (token) => `chatSession:${token}`;
 
 // ── OTP input — 6 individual boxes ──────────────────────────────────────────
 function OtpInput({ value, onChange }) {
@@ -108,7 +114,6 @@ export default function VendorChatPage() {
     const [pageState, setPageState]         = useState(STATE.VALIDATING);
     const [vendorName, setVendorName]       = useState('');
     const [vendorId, setVendorId]           = useState(null);
-    const [messages, setMessages]           = useState([]);
     const [input, setInput]                 = useState('');
     const [statusMsg, setStatusMsg]         = useState('');
 
@@ -117,8 +122,30 @@ export default function VendorChatPage() {
     const [otpError, setOtpError]           = useState('');
     const [otpLoading, setOtpLoading]       = useState(false);
 
-    const wsRef          = useRef(null);
-    const messagesEndRef = useRef(null);
+    const wsRef        = useRef(null);
+    const socketGenRef = useRef(0);
+    const mountedRef   = useRef(true);
+
+    const {
+        messages, hasOlder, loadingOlder, olderError,
+        scrollRef, onScroll, loadOlder, loadLatest, addMessage, refreshLatest, reset: resetMessages,
+    } = useMessageHistory((err) => {
+        if (err.response?.status === 403) requireOtp();
+    });
+
+    const closeSocket = () => {
+        socketGenRef.current += 1;
+        wsRef.current?.close();
+        wsRef.current = null;
+    };
+
+    const requireOtp = () => {
+        sessionStorage.removeItem(sessionKey(token));
+        closeSocket();
+        resetMessages();
+        setOtp('');
+        setPageState(STATE.OTP_REQUIRED);
+    };
 
     // ── Lifecycle ──────────────────────────────────────────────────────────────
     useEffect(() => {
@@ -131,11 +158,11 @@ export default function VendorChatPage() {
     }, [token]);
 
     useEffect(() => {
-        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }, [messages]);
-
-    useEffect(() => {
-        return () => { wsRef.current?.close(); };
+        mountedRef.current = true;
+        return () => {
+            mountedRef.current = false;
+            closeSocket();
+        };
     }, []);
 
     // ── Step 1: validate the token ─────────────────────────────────────────────
@@ -157,15 +184,12 @@ export default function VendorChatPage() {
             setVendorName(result.vendor_name);
             setVendorId(result.vendor_id);
 
-            // BUG FIX: backend requires OTP verification before WebSocket auth.
-            // If otp_required is true, stop here and show the OTP entry screen.
-            // Connecting to the socket without OTP verification returns code 4002.
-            if (result.otp_required) {
-                setPageState(STATE.OTP_REQUIRED);
+            // otp_required is always true: a stored session secret is what skips the OTP
+            const secret = sessionStorage.getItem(sessionKey(token));
+            if (secret) {
+                await connect(result.vendor_id, secret);
             } else {
-                // already verified — connect immediately
-                setPageState(STATE.CONNECTING);
-                openSocket(result.vendor_id);
+                setPageState(STATE.OTP_REQUIRED);
             }
         } catch (err) {
             console.error('VendorChatPage.validateToken:', err);
@@ -184,9 +208,9 @@ export default function VendorChatPage() {
         setOtpError('');
         try {
             const result = await communicationService.verifyOtp(token, otp);
-            if (result.success) {
-                setPageState(STATE.CONNECTING);
-                openSocket(vendorId || result.vendor_id);
+            if (result.success && result.session_secret) {
+                sessionStorage.setItem(sessionKey(token), result.session_secret);
+                await connect(vendorId || result.vendor_id, result.session_secret);
             } else {
                 setOtpError(result.reason || 'Incorrect code. Please try again.');
                 setOtp('');
@@ -200,29 +224,61 @@ export default function VendorChatPage() {
         }
     };
 
-    // ── Step 3: open WebSocket ─────────────────────────────────────────────────
-    const openSocket = (vid) => {
-        const ws = communicationService.openVendorSocket(vid, token, {
-            onOpen: () => setPageState(STATE.CONNECTED),
+    // ── Step 3: load history, then open the WebSocket ─────────────────────────
+    // History goes first: a rejected handshake only reports 1006, so its 403 is
+    // how an expired session is detected.
+    const connect = async (vid, secret) => {
+        if (!mountedRef.current) return;
+        closeSocket();
+        const generation = socketGenRef.current;
+        resetMessages();
+        setPageState(STATE.CONNECTING);
+
+        try {
+            await loadLatest(async (page) => {
+                const data = await communicationService.getVendorHistory(token, secret, page);
+                return { ...data, results: data.results.filter((m) => m.message_type !== 'internal_note') };
+            });
+        } catch (err) {
+            if (generation !== socketGenRef.current) return;
+            if (err.response?.status === 403) requireOtp();
+            else setPageState(STATE.DISCONNECTED);
+            return;
+        }
+
+        if (generation === socketGenRef.current) openSocket(vid, secret, generation);
+    };
+
+    const openSocket = (vid, secret, generation) => {
+        const isStale = () => generation !== socketGenRef.current;
+        wsRef.current = communicationService.openVendorSocket(vid, token, secret, {
+            onOpen: () => {
+                if (isStale()) return;
+                setPageState(STATE.CONNECTED);
+                // catch up on anything saved between the history fetch and the join
+                refreshLatest().catch((err) => {
+                    if (err.response?.status === 403) requireOtp();
+                    else toast.error('Failed to load the latest messages');
+                });
+            },
             onClose: (event) => {
+                if (isStale()) return;
                 if (event.code === 4002) {
-                    setStatusMsg('Your session token is invalid or has expired.');
-                    setPageState(STATE.EXPIRED);
+                    // may only be the session that expired; verify-otp reports a dead link
+                    requireOtp();
                 } else {
                     setPageState(STATE.DISCONNECTED);
                 }
             },
-            onError: () => setPageState(STATE.DISCONNECTED),
+            onError: () => {
+                if (!isStale()) setPageState(STATE.DISCONNECTED);
+            },
             onMessage: (data) => {
-                if (data.type !== 'chat_message') return;
+                if (isStale() || data.type !== 'chat_message') return;
                 if (data.message_type === 'internal_note') return;
-                setMessages((prev) => {
-                    if (prev.some((m) => m.id === data.id)) return prev;
-                    return [...prev, data];
-                });
+                addMessage(data);
             },
         });
-        wsRef.current = ws;
     };
 
     // ── Send ───────────────────────────────────────────────────────────────────
@@ -369,7 +425,7 @@ export default function VendorChatPage() {
 
     // ── Connected — chat UI ────────────────────────────────────────────────────
     return (
-        <div className="min-h-screen flex flex-col bg-gray-50">
+        <div className="h-screen flex flex-col bg-gray-50">
 
             {/* Header — FIX: replaced flex-shrink-0 with shrink-0 */}
             <div className="bg-white border-b px-4 py-3 flex items-center gap-3 shadow-sm">
@@ -394,7 +450,17 @@ export default function VendorChatPage() {
             </div>
 
             {/* Messages */}
-            <div className="flex-1 overflow-y-auto px-4 py-4 flex flex-col gap-3 max-w-2xl w-full mx-auto">
+            <div
+                ref={scrollRef}
+                onScroll={onScroll}
+                className="flex-1 overflow-y-auto px-4 py-4 flex flex-col gap-3 max-w-2xl w-full mx-auto"
+            >
+                <LoadOlderButton
+                    hasOlder={hasOlder}
+                    loading={loadingOlder}
+                    error={olderError}
+                    onClick={loadOlder}
+                />
                 {messages.length === 0 ? (
                     <div className="text-center text-gray-400 text-sm mt-12">
                         <p className="mb-1">You're connected.</p>
@@ -435,7 +501,6 @@ export default function VendorChatPage() {
                         );
                     })
                 )}
-                <div ref={messagesEndRef} />
             </div>
 
             {/* Input */}

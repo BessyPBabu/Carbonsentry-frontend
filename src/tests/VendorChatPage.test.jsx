@@ -8,6 +8,7 @@ vi.mock("../services/communicationService", () => ({
     validateToken:    vi.fn(),
     verifyOtp:        vi.fn(),
     openVendorSocket: vi.fn(),
+    getVendorHistory: vi.fn(),
     sendMessage:      vi.fn(),
   },
 }));
@@ -27,7 +28,11 @@ function renderPage(token = TOKEN) {
   );
 }
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  sessionStorage.clear();
+  communicationService.getVendorHistory.mockResolvedValue({ results: [], next: null });
+});
 
 // ── Loading / token validation ────────────────────────────────────────
 describe("Loading & token validation", () => {
@@ -98,8 +103,8 @@ describe("OTP screen", () => {
   });
 
   it("opens socket after correct OTP", async () => {
-    communicationService.verifyOtp.mockResolvedValueOnce({ success: true, vendor_id: "v1" });
-    communicationService.openVendorSocket.mockImplementation((vid, token, { onOpen }) => {
+    communicationService.verifyOtp.mockResolvedValueOnce({ success: true, vendor_id: "v1", session_secret: "s1" });
+    communicationService.openVendorSocket.mockImplementation((vid, token, secret, { onOpen }) => {
       setTimeout(() => onOpen(), 0);
       return new WebSocket("ws://test");
     });
@@ -109,7 +114,7 @@ describe("OTP screen", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: /continue to chat/i })); });
     await waitFor(() =>
       expect(communicationService.openVendorSocket).toHaveBeenCalledWith(
-        "v1", TOKEN, expect.any(Object)
+        "v1", TOKEN, "s1", expect.any(Object)
       )
     );
   });
@@ -119,15 +124,16 @@ describe("OTP screen", () => {
 describe("Already verified", () => {
   it("skips OTP and connects directly", async () => {
     communicationService.validateToken.mockResolvedValueOnce({
-      valid: true, otp_required: false, vendor_id: "v1", vendor_name: "Corp",
+      valid: true, otp_required: true, vendor_id: "v1", vendor_name: "Corp",
     });
-    communicationService.openVendorSocket.mockImplementation((vid, token, { onOpen }) => {
+    sessionStorage.setItem(`chatSession:${TOKEN}`, "s1");
+    communicationService.openVendorSocket.mockImplementation((vid, token, secret, { onOpen }) => {
       setTimeout(() => onOpen(), 0);
       return new WebSocket("ws://test");
     });
     renderPage();
-    await waitFor(() => expect(screen.queryByText(/verify your identity/i)).not.toBeInTheDocument());
-    expect(communicationService.openVendorSocket).toHaveBeenCalled();
+    await waitFor(() => expect(communicationService.openVendorSocket).toHaveBeenCalled());
+    expect(screen.queryByText(/verify your identity/i)).not.toBeInTheDocument();
   });
 });
 
@@ -137,9 +143,10 @@ describe("Connected state", () => {
 
   function setupConnected() {
     communicationService.validateToken.mockResolvedValue({
-      valid: true, otp_required: false, vendor_id: "v1", vendor_name: "Chat Corp",
+      valid: true, otp_required: true, vendor_id: "v1", vendor_name: "Chat Corp",
     });
-    communicationService.openVendorSocket.mockImplementation((vid, token, h) => {
+    sessionStorage.setItem(`chatSession:${TOKEN}`, "s1");
+    communicationService.openVendorSocket.mockImplementation((vid, token, secret, h) => {
       handlers = h;
       setTimeout(() => h.onOpen(), 0);
       return new WebSocket("ws://test");
@@ -217,11 +224,11 @@ describe("Connected state", () => {
     await screen.findByText(/connection lost/i);
   });
 
-  it("shows expired screen on socket close code 4002", async () => {
+  it("returns to the OTP screen on socket close code 4002", async () => {
     setupConnected();
     renderPage();
     await screen.findByPlaceholderText(/type your message/i);
     act(() => handlers.onClose({ code: 4002 }));
-    await screen.findByText(/link expired/i);
+    await screen.findByText(/verify your identity/i);
   });
 });

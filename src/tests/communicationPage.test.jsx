@@ -59,7 +59,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
   mockGetChatList.mockResolvedValue([{ vendor_id: "v1", vendor_name: "Chat Corp" }]);
-  mockGetMessages.mockResolvedValue([]);
+  mockGetMessages.mockResolvedValue({ results: [], next: null });
 });
 
 describe("CommunicationPage websocket handling", () => {
