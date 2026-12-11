@@ -133,6 +133,14 @@ export default function VendorDetails() {
     ? parseFloat(riskProfile.avg_document_confidence).toFixed(0)
     : null;
 
+  // Prefer the reasons stored with the profile; older profiles have none yet.
+  const storedReasons = (riskProfile?.risk_explanation || [])
+    .filter((e) => e?.message)
+    .map((e) => ({ key: `${e.rule}:${e.message}`, text: e.message }));
+  const riskReasons = storedReasons.length
+    ? storedReasons
+    : riskExplanation(riskProfile, expiredCount).map((line) => ({ key: line, text: line }));
+
   return (
     <div className="p-8 space-y-6">
       {/* Back + title */}
@@ -213,8 +221,8 @@ export default function VendorDetails() {
       <section className="bg-white dark:bg-gray-800 border dark:border-gray-700 rounded-lg p-6">
         <h2 className="text-xl font-semibold mb-3 text-gray-900 dark:text-white">Why this risk level</h2>
         <ul className="list-disc pl-5 text-sm space-y-1 text-gray-600 dark:text-gray-400">
-          {riskExplanation(riskProfile, expiredCount).map((line) => (
-            <li key={line}>{line}</li>
+          {riskReasons.map(({ key, text }) => (
+            <li key={key}>{text}</li>
           ))}
         </ul>
       </section>
