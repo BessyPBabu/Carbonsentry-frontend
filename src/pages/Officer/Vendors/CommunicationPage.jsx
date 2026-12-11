@@ -5,6 +5,8 @@ import communicationService from '../../../services/communicationService';
 import { useAuth } from '../../../context/AuthContext';
 import { jwtDecode } from "jwt-decode";
 import api from "../../../services/api";
+import useMessageHistory from "../../../hooks/useMessageHistory";
+import LoadOlderButton from "../../../components/Common/LoadOlderButton";
 
 const formatTime = (iso) => {
     if (!iso) return '';
@@ -26,18 +28,20 @@ export default function CommunicationPage() {
     const [chatList, setChatList] = useState([]);
     const [activeVendorId, setActiveVendorId] = useState(vendorId || null);
     const [activeVendorName, setActiveVendorName] = useState('');
-    const [messages, setMessages] = useState([]);
+    const {
+        messages, loading: loadingMessages, hasOlder, loadingOlder, olderError,
+        scrollRef, onScroll, loadOlder, loadLatest, addMessage, refreshLatest, reset: resetMessages,
+    } = useMessageHistory();
     const [input, setInput] = useState('');
     const [messageType, setMessageType] = useState('vendor_message');
     const [connected, setConnected] = useState(false);
-    const [loadingMessages, setLoadingMessages] = useState(false);
     const [loadingList, setLoadingList] = useState(true);
     const [showInviteModal, setShowInviteModal] = useState(false);
     const [inviteEmail, setInviteEmail] = useState('');
     const [inviting, setInviting] = useState(false);
 
     const wsRef = useRef(null);
-    const messagesEndRef = useRef(null);
+    const socketGenRef = useRef(0); // identifies the latest socket request
     const reconnectTimeoutRef = useRef(null);
     const reconnectAttemptsRef = useRef(0);
 
@@ -66,11 +70,7 @@ export default function CommunicationPage() {
         return () => {
             _closeSocket();
         };
-    }, [activeVendorId]);
-
-    useEffect(() => {
-        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }, [messages]);
+    }, [activeVendorId]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // ── helpers ──────────────────────────────────────────────────────────────
 
@@ -82,6 +82,7 @@ export default function CommunicationPage() {
     };
 
     const _closeSocket = () => {
+        socketGenRef.current += 1;
         if (wsRef.current) {
             wsRef.current.close();
             wsRef.current = null;
@@ -91,25 +92,32 @@ export default function CommunicationPage() {
 
     // ── socket ───────────────────────────────────────────────────────────────
 
-    const openSocket = (vid) => {
+    const openSocket = async (vid) => {
         // close any existing socket before opening a new one
         if (wsRef.current) {
             wsRef.current.close();
             wsRef.current = null;
         }
 
+        const generation = ++socketGenRef.current;
+        const isStale = () => generation !== socketGenRef.current;
+
         // tracks whether this specific connection ever reached OPEN state,
         // so we only attempt reconnection for drops after a successful connect
         let wasConnected = false;
 
-        const ws = communicationService.openOfficerSocket(vid, {
+        const handlers = {
             onOpen: () => {
+                if (isStale()) return;
                 wasConnected = true;
                 reconnectAttemptsRef.current = 0;
                 setConnected(true);
+                // catch up on anything saved while no socket was listening
+                refreshLatest().catch(() => toast.error('Failed to load messages'));
             },
 
             onClose: (event) => {
+                if (isStale()) return;
                 setConnected(false);
 
                 const stillSameVendor = activeVendorIdRef.current === vid;
@@ -159,6 +167,7 @@ export default function CommunicationPage() {
             },
 
             onError: () => {
+                if (isStale()) return;
                 setConnected(false);
                 if (wasConnected) {
                     toast.error('Connection lost. Trying to reconnect...');
@@ -166,25 +175,36 @@ export default function CommunicationPage() {
             },
 
             onMessage: (data) => {
-                if (data.type !== 'chat_message') return;
-                setMessages((prev) => {
-                    // deduplicate: the same message can arrive via REST load and WS push
-                    if (prev.some((m) => m.id === data.id)) return prev;
-                    return [
-                        ...prev,
-                        {
-                            id: data.id,
-                            content: data.content,
-                            message_type: data.message_type,
-                            sender_type: data.sender_type,
-                            sender_name: data.sender_name,
-                            created_at: data.created_at,
-                        },
-                    ];
+                if (isStale() || data.type !== 'chat_message') return;
+                addMessage({
+                    id: data.id,
+                    content: data.content,
+                    message_type: data.message_type,
+                    sender_type: data.sender_type,
+                    sender_name: data.sender_name,
+                    created_at: data.created_at,
                 });
             },
-        });
+        };
 
+        let ws;
+        try {
+            ws = await communicationService.openOfficerSocket(vid, handlers);
+        } catch (err) {
+            // no ticket, no socket and therefore no reconnect loop
+            if (isStale()) return;
+            toast.error(
+                [401, 403].includes(err.response?.status)
+                    ? 'Your session has expired or you do not have access to this chat.'
+                    : 'Could not connect to the chat.'
+            );
+            return;
+        }
+
+        if (isStale()) {
+            ws?.close();
+            return;
+        }
         wsRef.current = ws;
     };
 
@@ -195,6 +215,12 @@ export default function CommunicationPage() {
     // ── vendor selection ──────────────────────────────────────────────────────
 
     const selectVendor = (vid, name) => {
+        // re-selecting the open chat must not drop its socket and history
+        if (vid === activeVendorIdRef.current) {
+            setActiveVendorName(name);
+            return;
+        }
+
         // 1. kill any pending reconnect timer for the previous vendor
         _clearReconnect();
         reconnectAttemptsRef.current = 0;
@@ -209,7 +235,7 @@ export default function CommunicationPage() {
 
         setActiveVendorId(vid);
         setActiveVendorName(name);
-        setMessages([]);
+        resetMessages();
         navigate(`/officer/communication/${vid}`, { replace: true });
     };
 
@@ -233,14 +259,10 @@ export default function CommunicationPage() {
 
     const loadMessages = async (vid) => {
         try {
-            setLoadingMessages(true);
-            const msgs = await communicationService.getMessages(vid);
-            setMessages(msgs);
+            await loadLatest((page) => communicationService.getMessages(vid, page));
         } catch (err) {
             console.error('CommunicationPage.loadMessages:', err);
             toast.error('Failed to load messages');
-        } finally {
-            setLoadingMessages(false);
         }
     };
 
@@ -270,6 +292,10 @@ export default function CommunicationPage() {
         try {
             setInviting(true);
             const res = await communicationService.sendChatInvite(activeVendorId, inviteEmail);
+            if (res.email_sent === false) {
+                toast.error(res.message || res.error || 'The invitation email could not be sent');
+                return;
+            }
             toast.success(res.message || 'Invitation sent');
             setShowInviteModal(false);
             setInviteEmail('');
@@ -376,7 +402,17 @@ export default function CommunicationPage() {
                     </div>
 
                     {/* Messages */}
-                    <div className="flex-1 overflow-y-auto px-6 py-4 flex flex-col gap-3 bg-gray-50">
+                    <div
+                        ref={scrollRef}
+                        onScroll={onScroll}
+                        className="flex-1 overflow-y-auto px-6 py-4 flex flex-col gap-3 bg-gray-50"
+                    >
+                        <LoadOlderButton
+                            hasOlder={hasOlder}
+                            loading={loadingOlder}
+                            error={olderError}
+                            onClick={loadOlder}
+                        />
                         {loadingMessages ? (
                             <div className="text-center text-gray-400 text-sm mt-8">Loading messages...</div>
                         ) : messages.length === 0 ? (
@@ -432,7 +468,6 @@ export default function CommunicationPage() {
                                 );
                             })
                         )}
-                        <div ref={messagesEndRef} />
                     </div>
 
                     {/* Input area */}

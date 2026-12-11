@@ -11,6 +11,7 @@ import AIReviewOutcomes from "../../../components/Vendors/AIReviewOutcomes";
 import AuditHistory from "../../../components/Vendors/AuditHistory";
 import EditVendorForm from "../../../components/Vendors/EditVendorForm";
 import DocumentFilePreview from "../../../components/Vendors/DocumentFilePreview";
+import VendorMessages from "../../../components/Vendors/VendorMessages";
 
 
 const RISK_SCORE_DISPLAY_DIVISOR = 20;
@@ -421,6 +422,8 @@ export default function VendorDetails() {
       </div>
 
       <AIReviewOutcomes key={id} vendorId={id} />
+
+      {isOfficer && <VendorMessages key={`messages-${id}`} vendorId={id} />}
 
       {canSeeAudit && <AuditHistory key={`${id}-${auditVersion}`} vendorId={id} />}
 

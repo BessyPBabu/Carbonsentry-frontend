@@ -144,13 +144,18 @@ describe("communicationService.sendMessage", () => {
 describe("communicationService.openOfficerSocket", () => {
   afterEach(() => localStorage.clear());
 
-  it("returns null when no JWT",    () => expect(communicationService.openOfficerSocket("v1", {})).toBeNull());
-  it("creates WebSocket with JWT",  () => {
+  it("rejects without opening a socket when the ticket request fails", async () => {
+    inst.post.mockRejectedValueOnce(new Error("403"));
+    await expect(communicationService.openOfficerSocket("v1", {})).rejects.toThrow("403");
+  });
+  it("creates WebSocket with a ticket and no JWT", async () => {
     localStorage.setItem("access", "test-jwt");
-    const ws = communicationService.openOfficerSocket("v-uuid", {});
+    inst.post.mockResolvedValueOnce({ data: { ticket: "tick-1" } });
+    const ws = await communicationService.openOfficerSocket("v-uuid", {});
     expect(ws).not.toBeNull();
     expect(ws.url).toContain("v-uuid");
-    expect(ws.url).toContain("token=test-jwt");
+    expect(ws.url).toContain("ticket=tick-1");
+    expect(ws.url).not.toContain("test-jwt");
   });
 });
 
