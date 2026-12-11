@@ -10,6 +10,7 @@ const STATUS_LABEL = {
     pending: { label: 'Awaiting Upload', color: 'text-orange-600 bg-orange-50 border-orange-200' },
     invalid: { label: 'Rejected',        color: 'text-red-600 bg-red-50 border-red-200' },
     expired: { label: 'Expired',         color: 'text-gray-600 bg-gray-50 border-gray-200' },
+    needs_changes: { label: 'Changes requested', color: 'text-amber-700 bg-amber-50 border-amber-200' },
 };
 
 function StatusBadge({ status }) {
@@ -147,6 +148,11 @@ function DocumentRow({ doc, token, maxMb, onUploaded }) {
                     {doc.rejection_reason
                         ? `Rejected: ${doc.rejection_reason}`
                         : 'Rejected — please upload the correct document'}
+                </p>
+            )}
+            {doc.status === 'needs_changes' && (
+                <p className="mt-2 text-xs text-amber-700">
+                    {doc.rejection_reason || 'Please upload an updated document'}
                 </p>
             )}
             {doc.status === 'expired' && (

@@ -44,7 +44,7 @@ export default function DocumentsTable({ documents, onRefresh }) {
         </thead>
         <tbody className="divide-y divide-gray-100 bg-white">
           {documents.map(doc => {
-            const canResend  = RESENDABLE_STATUSES.includes(doc.status);
+            const canResend  = RESENDABLE_STATUSES.includes(doc.status) || doc.validation?.reupload_requested;
             const resendState = resending[doc.id];
 
             return (

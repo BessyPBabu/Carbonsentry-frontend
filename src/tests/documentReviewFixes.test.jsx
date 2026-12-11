@@ -70,7 +70,8 @@ describe("AIReviewQueue", () => {
     });
     render(<MemoryRouter><AIReviewQueue /></MemoryRouter>);
 
-    fireEvent.click(await screen.findByRole("button", { name: /approve/i }));
+    fireEvent.change(await screen.findByPlaceholderText(/add review notes/i), { target: { value: "Checked" } });
+    fireEvent.click(screen.getByRole("button", { name: /approve/i }));
 
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("This review was superseded"));
     expect(validationService.getReviewQueue).toHaveBeenCalledTimes(2);

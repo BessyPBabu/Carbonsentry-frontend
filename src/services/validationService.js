@@ -27,10 +27,12 @@ export const validationService = {
     return response.data;
   },
 
-  resolveReview: async (reviewId, decision, notes) => {
+  resolveReview: async (reviewId, decision, notes, vendorReason) => {
+    const reason = vendorReason?.trim();
     const response = await api.post(`/ai-validation/manual-reviews/${reviewId}/resolve/`, {
       decision,
-      notes
+      notes,
+      ...(reason && decision !== 'approved' && { vendor_reason: reason })
     });
     return response.data;
   },
