@@ -32,6 +32,8 @@ vi.mock("../services/auditLogService", () => ({
   default: {
     getLogs:          vi.fn(),
     getActionChoices: vi.fn(),
+    getActors:        vi.fn(),
+    getVendorOptions: vi.fn(),
     exportCsv:        vi.fn(),
   },
 }));
@@ -305,6 +307,8 @@ describe("AuditLogsPage", () => {
   beforeEach(() => {
     mockOfficer();
     auditLogService.getLogs.mockResolvedValue({ count: 0, results: [] });
+    auditLogService.getActors.mockResolvedValue([]);
+    auditLogService.getVendorOptions.mockResolvedValue([]);
     auditLogService.getActionChoices.mockResolvedValue([
       { value: "vendor_created",    label: "Vendor Created" },
       { value: "document_uploaded", label: "Document Uploaded" },
@@ -354,8 +358,8 @@ describe("AuditLogsPage", () => {
 
   it("resets to page 1 when action filter changes", async () => {
     wrap(<AuditLogsPage />);
-    await screen.findByRole("combobox");
-    fireEvent.change(screen.getByRole("combobox"), { target: { value: "vendor_created" } });
+    await screen.findByRole("option", { name: "Vendor Created" });
+    fireEvent.change(screen.getByRole("combobox", { name: "Action" }), { target: { value: "vendor_created" } });
     await waitFor(() =>
       expect(auditLogService.getLogs).toHaveBeenCalledWith(
         expect.objectContaining({ action: "vendor_created", page: 1 })
