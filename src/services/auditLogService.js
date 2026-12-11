@@ -22,6 +22,25 @@ const auditLogService = {
         return res.data;
     },
 
+    getActors: async () => {
+        const res = await api.get('/audit_logs/actors/');
+        return res.data;
+    },
+
+    // every page, so the vendor filter is not cut off at the first one
+    getVendorOptions: async () => {
+        const vendors = [];
+        let page = 1;
+        let data;
+        do {
+            ({ data } = await api.get('/vendors/', { params: { page, page_size: 200 } }));
+            if (Array.isArray(data)) return data;
+            vendors.push(...(data.results || []));
+            page += 1;
+        } while (data.next);
+        return vendors;
+    },
+
     exportCsv: async (filters = {}) => {
     const params = {};
     if (filters.action)     params.action      = filters.action;
@@ -29,6 +48,7 @@ const auditLogService = {
     if (filters.entityType) params.entity_type = filters.entityType;
     if (filters.dateFrom)   params.date_from   = filters.dateFrom;
     if (filters.dateTo)     params.date_to     = filters.dateTo;
+    if (filters.vendor)     params.vendor      = filters.vendor;
  
     const res = await api.get('/audit_logs/export_csv/', {
         params,

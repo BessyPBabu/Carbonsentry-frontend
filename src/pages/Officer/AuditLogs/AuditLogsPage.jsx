@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { toast } from 'react-toastify';
 import auditLogService from '../../../services/auditLogService';
 import Pagination from '../../../components/Common/Pagination';
 
@@ -27,6 +28,8 @@ const ACTION_COLORS = {
 const AuditLogsPage = () => {
     const [logs, setLogs] = useState([]);
     const [actionChoices, setActionChoices] = useState([]);
+    const [actors, setActors] = useState([]);
+    const [vendors, setVendors] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
 
@@ -37,6 +40,8 @@ const AuditLogsPage = () => {
 
     const [filters, setFilters] = useState({
         action: '',
+        actor: '',
+        vendor: '',
         dateFrom: '',
         dateTo: '',
     });
@@ -78,6 +83,15 @@ const AuditLogsPage = () => {
             .catch((err) => console.error('AuditLogsPage: failed to load action choices:', err));
     }, []);
 
+    useEffect(() => {
+        auditLogService.getActors()
+            .then(setActors)
+            .catch(() => toast.error('Failed to load the actor filter.'));
+        auditLogService.getVendorOptions()
+            .then(setVendors)
+            .catch(() => toast.error('Failed to load the vendor filter.'));
+    }, []);
+
     const handleFilterChange = (key, value) => {
         // reset to page 1 whenever a filter changes
         setPage(1);
@@ -115,6 +129,7 @@ const AuditLogsPage = () => {
 
             <div className="flex flex-wrap gap-3 mb-6">
                 <select
+                    aria-label="Action"
                     value={filters.action}
                     onChange={(e) => handleFilterChange('action', e.target.value)}
                     className="border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
@@ -122,6 +137,30 @@ const AuditLogsPage = () => {
                     <option value="">All Actions</option>
                     {actionChoices.map((c) => (
                         <option key={c.value} value={c.value}>{c.label}</option>
+                    ))}
+                </select>
+
+                <select
+                    aria-label="Actor"
+                    value={filters.actor}
+                    onChange={(e) => handleFilterChange('actor', e.target.value)}
+                    className="border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                >
+                    <option value="">All Actors</option>
+                    {actors.map((a) => (
+                        <option key={a.id} value={a.id}>{a.name || a.email}</option>
+                    ))}
+                </select>
+
+                <select
+                    aria-label="Vendor"
+                    value={filters.vendor}
+                    onChange={(e) => handleFilterChange('vendor', e.target.value)}
+                    className="border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                >
+                    <option value="">All Vendors</option>
+                    {vendors.map((v) => (
+                        <option key={v.id} value={v.id}>{v.name}</option>
                     ))}
                 </select>
 
@@ -138,11 +177,11 @@ const AuditLogsPage = () => {
                     className="border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
 
-                {(filters.action || filters.dateFrom || filters.dateTo) && (
+                {Object.values(filters).some(Boolean) && (
                     <button
                         onClick={() => {
                             setPage(1);
-                            setFilters({ action: '', dateFrom: '', dateTo: '' });
+                            setFilters({ action: '', actor: '', vendor: '', dateFrom: '', dateTo: '' });
                         }}
                         className="px-3 py-2 text-sm text-gray-500 hover:text-gray-700"
                     >
@@ -186,7 +225,10 @@ const AuditLogsPage = () => {
                                     </td>
                                     <td className="px-5 py-3">
                                         <div className="font-medium text-gray-800">{log.actor_name}</div>
-                                        <div className="text-xs text-gray-400">{log.actor_email}</div>
+                                        {/* "system" is the placeholder for entries without a user (System, AI) */}
+                                        {log.actor_email !== 'system' && (
+                                            <div className="text-xs text-gray-400">{log.actor_email}</div>
+                                        )}
                                     </td>
                                     <td className="px-5 py-3">
                                         <span className={`px-2 py-1 rounded-full text-xs font-medium ${ACTION_COLORS[log.action] || 'bg-gray-100 text-gray-600'}`}>
