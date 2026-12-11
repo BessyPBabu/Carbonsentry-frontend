@@ -32,7 +32,6 @@ export default function AdminDashboard() {
         pendingApprovals: 0,
     });
 
-    const [highRiskList, setHighRiskList] = useState([]);
     const [recentActivity, setRecentActivity] = useState([]);
 
     useEffect(() => {
@@ -46,7 +45,7 @@ export default function AdminDashboard() {
 
             const [
                 vendorsRes, compliantRes, highRes, criticalRes, expiredVendorsRes,
-                pendingDocsRes, expiredDocsRes, riskRes,
+                pendingDocsRes, riskRes,
                 reportsRes, pendingReportsRes, auditRes,
             ] = await Promise.allSettled([
                 countVendors({}),
@@ -55,21 +54,14 @@ export default function AdminDashboard() {
                 countVendors({ risk_level: "critical" }),
                 countVendors({ document_status: "expired" }),
                 api.get("/vendors/documents/", { params: { status: "pending", page_size: 1 } }),
-                api.get("/vendors/documents/", { params: { status: "expired", page_size: 200 } }),
-                api.get("/ai-validation/risk-profiles/", { params: { page_size: 200 } }),
+                api.get("/ai-validation/risk-profiles/", { params: { page_size: 1 } }),
                 api.get("/reports/"),
                 api.get("/reports/", { params: { status: "generated" } }),
                 api.get("/audit_logs/"),
             ]);
 
-            const expiredDocs =
-                expiredDocsRes.status === "fulfilled"
-                    ? expiredDocsRes.value.data.results || expiredDocsRes.value.data
-                    : [];
-
             const riskData =
                 riskRes.status === "fulfilled" ? riskRes.value.data : {};
-            const profiles = riskData.results || (Array.isArray(riskData) ? riskData : []);
 
             const auditLogs =
                 auditRes.status === "fulfilled"
@@ -86,10 +78,6 @@ export default function AdminDashboard() {
                 highRiskVendors: countOf(highRes) + countOf(criticalRes),
             });
 
-            const expiredVendorIds = new Set(
-                expiredDocs.map((d) => d.vendor_id).filter(Boolean)
-            );
-
             const average = riskData.average_risk_score;
 
             setRiskSummary({
@@ -100,19 +88,6 @@ export default function AdminDashboard() {
                         ? null
                         : (Number(average) / 20).toFixed(1),
             });
-
-            setHighRiskList(
-                profiles
-                    .filter((p) =>
-                        ["high", "critical"].includes(p.risk_level)
-                    )
-                    .slice(0, 5)
-                    .map((p) => ({
-                        vendor: p.vendor_name,
-                        riskLevel: p.risk_level,
-                        reason: highRiskReason(p, expiredVendorIds),
-                    }))
-            );
 
             setReportsStats({
                 generated: countOf(reportsRes),
@@ -232,62 +207,126 @@ export default function AdminDashboard() {
 
             {/* High Risk Vendors */}
 
-            <div className="bg-white rounded-lg border p-6 mb-6">
+            <HighRiskVendors />
 
-                <h3 className="text-base font-semibold text-gray-900 mb-4">
-                    High-Risk Vendors
-                </h3>
+        </div>
+    );
+}
 
-                {highRiskList.length === 0 ? (
-                    <p className="text-sm text-gray-400">
-                        No high-risk vendors found
-                    </p>
-                ) : (
-                    <table className="w-full text-sm">
+const HIGH_RISK_PAGE_SIZE = 5;
 
-                        <thead>
-                            <tr className="text-left text-xs text-gray-500 uppercase border-b">
-                                <th className="pb-3 font-medium">Vendor</th>
-                                <th className="pb-3 font-medium">Risk Level</th>
-                                <th className="pb-3 font-medium">
-                                    Primary Reason
-                                </th>
+function HighRiskVendors() {
+    const [page, setPage] = useState(1);
+    const [count, setCount] = useState(0);
+    const [result, setResult] = useState({ page: null, rows: [], failed: false });
+
+    useEffect(() => {
+        let ignore = false;
+
+        api.get("/ai-validation/risk-profiles/", {
+            params: { risk_level: "high,critical", page, page_size: HIGH_RISK_PAGE_SIZE },
+        })
+            .then(({ data }) => {
+                if (ignore) return;
+                const rows = data.results || (Array.isArray(data) ? data : []);
+                setCount(data.count ?? rows.length);
+                setResult({ page, rows, failed: false });
+            })
+            .catch(() => {
+                if (ignore) return;
+                toast.error("Failed to load high-risk vendors");
+                setResult({ page, rows: [], failed: true });
+            });
+
+        return () => { ignore = true; };
+    }, [page]);
+
+    const loading = result.page !== page;
+    const totalPages = Math.ceil(count / HIGH_RISK_PAGE_SIZE);
+
+    return (
+        <div className="bg-white rounded-lg border p-6 mb-6">
+
+            <h3 className="text-base font-semibold text-gray-900 mb-4">
+                High-Risk Vendors
+            </h3>
+
+            {loading && result.rows.length === 0 ? (
+                <p className="text-sm text-gray-400">Loading high-risk vendors…</p>
+            ) : result.failed ? (
+                <p role="alert" className="text-sm text-red-600">
+                    Failed to load high-risk vendors
+                </p>
+            ) : result.rows.length === 0 ? (
+                <p className="text-sm text-gray-400">
+                    No high-risk vendors found
+                </p>
+            ) : (
+                <table className="w-full text-sm">
+
+                    <thead>
+                        <tr className="text-left text-xs text-gray-500 uppercase border-b">
+                            <th className="pb-3 font-medium">Vendor</th>
+                            <th className="pb-3 font-medium">Risk Level</th>
+                            <th className="pb-3 font-medium">
+                                Primary Reason
+                            </th>
+                        </tr>
+                    </thead>
+
+                    <tbody className="divide-y divide-gray-100">
+
+                        {result.rows.map((p) => (
+                            <tr key={p.id} className="hover:bg-gray-50">
+
+                                <td className="py-3 font-medium text-gray-900">
+                                    {p.vendor_name}
+                                </td>
+
+                                <td className="py-3">
+                                    <span
+                                        className={`px-2 py-0.5 rounded-full text-xs font-medium ${
+                                            p.risk_level === "critical"
+                                                ? "bg-red-100 text-red-700"
+                                                : "bg-orange-100 text-orange-700"
+                                        }`}
+                                    >
+                                        {p.risk_level.charAt(0).toUpperCase() +
+                                            p.risk_level.slice(1)}
+                                    </span>
+                                </td>
+
+                                <td className="py-3 text-gray-600">
+                                    {highRiskReason(p)}
+                                </td>
+
                             </tr>
-                        </thead>
+                        ))}
+                    </tbody>
+                </table>
+            )}
 
-                        <tbody className="divide-y divide-gray-100">
-
-                            {highRiskList.map((v, i) => (
-                                <tr key={i} className="hover:bg-gray-50">
-
-                                    <td className="py-3 font-medium text-gray-900">
-                                        {v.vendor}
-                                    </td>
-
-                                    <td className="py-3">
-                                        <span
-                                            className={`px-2 py-0.5 rounded-full text-xs font-medium ${
-                                                v.riskLevel === "critical"
-                                                    ? "bg-red-100 text-red-700"
-                                                    : "bg-orange-100 text-orange-700"
-                                            }`}
-                                        >
-                                            {v.riskLevel.charAt(0).toUpperCase() +
-                                                v.riskLevel.slice(1)}
-                                        </span>
-                                    </td>
-
-                                    <td className="py-3 text-gray-600">
-                                        {v.reason}
-                                    </td>
-
-                                </tr>
-                            ))}
-                        </tbody>
-                    </table>
-                )}
-            </div>
-
+            {totalPages > 1 && (
+                <div className="flex justify-end items-center gap-3 mt-4 text-sm text-gray-600">
+                    <button
+                        type="button"
+                        onClick={() => setPage(page - 1)}
+                        disabled={loading || page <= 1}
+                        className="border rounded-lg px-3 py-1 disabled:opacity-50"
+                    >
+                        Previous
+                    </button>
+                    <span>Page {page} of {totalPages}</span>
+                    <button
+                        type="button"
+                        onClick={() => setPage(page + 1)}
+                        disabled={loading || page >= totalPages}
+                        className="border rounded-lg px-3 py-1 disabled:opacity-50"
+                    >
+                        Next
+                    </button>
+                </div>
+            )}
         </div>
     );
 }

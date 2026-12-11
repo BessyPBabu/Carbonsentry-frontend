@@ -1,12 +1,12 @@
 import { num } from './reportFormatters';
 
-export const highRiskReason = (profile, expiredVendorIds = new Set()) => {
+export const highRiskReason = (profile) => {
     if (!profile || typeof profile !== 'object') return '';
 
     const reasons = [];
     if (profile.exceeds_threshold) reasons.push('Exceeds emission threshold');
     if (num(profile.flagged_documents, 0) > 0) reasons.push('Flagged documents');
-    if (profile.vendor_id && expiredVendorIds.has(profile.vendor_id)) reasons.push('Expired documents');
+    if (profile.has_expired_documents) reasons.push('Expired documents');
 
     const score = num(profile.risk_score, null);
     if (reasons.length === 0 && score !== null && score >= 60) reasons.push('High risk score');

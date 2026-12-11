@@ -117,7 +117,7 @@ describe("highRiskReason", () => {
   });
 
   it("flags expired documents by vendor", () => {
-    expect(highRiskReason({ vendor_id: "v1", risk_score: "10" }, new Set(["v1"]))).toBe("Expired documents");
+    expect(highRiskReason({ has_expired_documents: true, risk_score: "10" })).toBe("Expired documents");
   });
 
   it("falls back to high score only when it is really high and nothing else applies", () => {
@@ -137,7 +137,6 @@ describe("dashboards", () => {
     mockGet.mockImplementation((url) => {
       if (url.includes("emissions-overview")) return Promise.resolve({ data: OVERVIEW });
       if (url.includes("risk-profiles"))      return Promise.resolve({ data: profiles });
-      if (url.includes("documents"))          return Promise.resolve({ data: [{ vendor_id: "v3", status: "expired" }] });
       return Promise.resolve({ data: { results: [], count: 0 } });
     });
 
@@ -147,7 +146,7 @@ describe("dashboards", () => {
     mockApi([
       { id: "p1", vendor_id: "v1", vendor_name: "Over Threshold", risk_level: "critical", exceeds_threshold: true, flagged_documents: 0, risk_score: "90" },
       { id: "p2", vendor_id: "v2", vendor_name: "Flagged Co", risk_level: "high", exceeds_threshold: false, flagged_documents: 2, risk_score: "65" },
-      { id: "p3", vendor_id: "v3", vendor_name: "Expired Co", risk_level: "high", exceeds_threshold: false, flagged_documents: 0, risk_score: "61" },
+      { id: "p3", vendor_id: "v3", vendor_name: "Expired Co", risk_level: "high", exceeds_threshold: false, flagged_documents: 0, risk_score: "61", has_expired_documents: true },
       { id: "p4", vendor_id: "v4", vendor_name: "Score Only", risk_level: "high", exceeds_threshold: false, flagged_documents: 0, risk_score: "70" },
       { id: "p5", vendor_id: "v5", vendor_name: "No Reason", risk_level: "high", exceeds_threshold: false, flagged_documents: 0, risk_score: null },
     ]);
