@@ -303,11 +303,11 @@ describe("AIReviewQueue", () => {
     await screen.findByText(/no documents pending review/i);
   });
 
-  it("calls getReviewQueue with status: pending", async () => {
+  it("calls getReviewQueue with status: pending,in_progress", async () => {
     wrap(<AIReviewQueue />);
     await waitFor(() =>
       expect(validationService.getReviewQueue).toHaveBeenCalledWith(
-        expect.objectContaining({ status: "pending" })
+        expect.objectContaining({ status: "pending,in_progress" })
       )
     );
   });

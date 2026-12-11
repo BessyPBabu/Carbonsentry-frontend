@@ -369,7 +369,7 @@ export default function DocumentsList() {
                           </span>
                         )}
                         {/* pending, invalid, expired all get resend — mirrors backend guard */}
-                        {RESENDABLE_STATUSES.includes(doc.status) && (
+                        {(RESENDABLE_STATUSES.includes(doc.status) || doc.validation?.reupload_requested) && (
                           <button
                             onClick={() => handleResendLink(doc)}
                             disabled={sending}

@@ -43,7 +43,7 @@ export default function OfficerDashboard() {
       ] = await Promise.allSettled([
         api.get("/vendors/", { params: { page: 1, page_size: 1 } }),
         api.get("/ai-validation/validations/statistics/"),
-        api.get("/ai-validation/manual-reviews/", { params: { status: "pending", page_size: 5 } }),
+        api.get("/ai-validation/manual-reviews/", { params: { status: "pending,in_progress", page_size: 5 } }),
         api.get("/ai-validation/risk-profiles/dashboard_stats/"),
         api.get("/ai-validation/risk-profiles/high_risk/"),
         api.get("/vendors/documents/", { params: { page: 1, page_size: 5 } }),

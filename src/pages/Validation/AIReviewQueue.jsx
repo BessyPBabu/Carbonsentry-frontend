@@ -35,7 +35,7 @@ const AIReviewQueue = () => {
       const res = await validationService.getReviewQueue({
         page,
         page_size: PAGE_SIZE,
-        status: 'pending',
+        status: 'pending,in_progress',
       });
 
       const list  = res?.results ?? (Array.isArray(res) ? res : []);
@@ -50,15 +50,20 @@ const AIReviewQueue = () => {
         setSelectedReview(list[0]);
       }
     } catch (err) {
+      // the page no longer exists, e.g. its last item was just resolved
+      if (err?.response?.status === 404 && page > 1) {
+        setPage(page - 1);
+        return;
+      }
       console.error('AIReviewQueue.fetchReviews:', err);
     } finally {
       setLoading(false);
     }
   };
 
-  const handleResolve = async (decision, notes) => {
+  const handleResolve = async (decision, notes, vendorReason) => {
     try {
-      await validationService.resolveReview(selectedReview.id, decision, notes);
+      await validationService.resolveReview(selectedReview.id, decision, notes, vendorReason);
       setSelectedReview(null);
       await fetchReviews();
     } catch (error) {
@@ -168,7 +173,7 @@ const AIReviewQueue = () => {
       )}
 
       <div id="review-panel">
-        <ReviewDetailsPanel review={selectedReview} onResolve={handleResolve} />
+        <ReviewDetailsPanel key={selectedReview?.id} review={selectedReview} onResolve={handleResolve} />
       </div>
     </div>
   );
