@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { toast } from 'react-toastify';
 import reportService from '../../services/reportService';
-import api from '../../services/api';
+import auditLogService from '../../services/auditLogService';
+import { getApiErrorMessage } from '../../utils/apiErrors';
 
 const REPORT_TYPES = [
     { value: 'vendor_risk',        label: 'Vendor Risk Report',   requiresVendor: true },
@@ -10,6 +11,16 @@ const REPORT_TYPES = [
     { value: 'emissions_overview', label: 'Emissions Overview',   requiresVendor: false },
     { value: 'document_audit',     label: 'Document Audit Report', requiresVendor: false },
 ];
+
+// form fields that can show their own API validation message
+const FIELDS = ['report_type', 'vendor_id', 'title', 'date_from', 'date_to'];
+
+function FieldError({ messages }) {
+    if (!messages) return null;
+    return (
+        <p role="alert" className="text-sm text-red-500 mt-1">{[messages].flat().join(' ')}</p>
+    );
+}
 
 export default function GenerateReportModal({ onClose, onGenerated }) {
     const [formData, setFormData] = useState({
@@ -24,6 +35,8 @@ export default function GenerateReportModal({ onClose, onGenerated }) {
     const [loadingVendors, setLoadingVendors] = useState(true);
     const [generating, setGenerating] = useState(false);
     const [error, setError] = useState('');
+    const [fieldErrors, setFieldErrors] = useState({});
+    const [vendorsFailed, setVendorsFailed] = useState(false);
 
     const selectedType = REPORT_TYPES.find((t) => t.value === formData.report_type);
 
@@ -32,11 +45,10 @@ export default function GenerateReportModal({ onClose, onGenerated }) {
         const load = async () => {
             try {
                 setLoadingVendors(true);
-                const res = await api.get('/vendors/');
-                const list = Array.isArray(res.data) ? res.data : (res.data.results || []);
-                setVendors(list);
+                setVendors(await auditLogService.getVendorOptions());
             } catch (err) {
                 console.error('GenerateReportModal: failed to load vendors:', err);
+                setVendorsFailed(true);
             } finally {
                 setLoadingVendors(false);
             }
@@ -60,6 +72,7 @@ export default function GenerateReportModal({ onClose, onGenerated }) {
     const handleChange = (key, value) => {
         setFormData((prev) => ({ ...prev, [key]: value }));
         setError('');
+        setFieldErrors({});
         // clear vendor when switching to a type that doesn't need one
         if (key === 'report_type') {
             const newType = REPORT_TYPES.find((t) => t.value === value);
@@ -71,6 +84,7 @@ export default function GenerateReportModal({ onClose, onGenerated }) {
     };
 
     const validate = () => {
+        setFieldErrors({});
         if (!formData.title.trim()) {
             setError('Report title is required');
             return false;
@@ -106,8 +120,13 @@ export default function GenerateReportModal({ onClose, onGenerated }) {
             onGenerated(report);
         } catch (err) {
             console.error('GenerateReportModal.handleGenerate:', err);
-            const msg = err.response?.data?.error || 'Failed to generate report. Please try again.';
-            setError(msg);
+            const data = err.response?.status === 400 ? err.response.data : null;
+            const invalid = FIELDS.filter((field) => data?.[field]);
+            if (invalid.length) {
+                setFieldErrors(Object.fromEntries(invalid.map((field) => [field, data[field]])));
+            } else {
+                setError(getApiErrorMessage(err, 'Failed to generate report. Please try again.'));
+            }
         } finally {
             setGenerating(false);
         }
@@ -151,30 +170,42 @@ export default function GenerateReportModal({ onClose, onGenerated }) {
                                 <option key={type.value} value={type.value}>{type.label}</option>
                             ))}
                         </select>
+                        <FieldError messages={fieldErrors.report_type} />
                     </div>
 
-                    {/* Vendor selector — only for vendor_risk */}
-                    {selectedType?.requiresVendor && (
-                        <div>
-                            <label className="block text-sm font-medium text-gray-700 mb-1">
-                                Vendor <span className="text-red-500">*</span>
-                            </label>
-                            {loadingVendors ? (
-                                <p className="text-sm text-gray-400">Loading vendors...</p>
-                            ) : (
-                                <select
-                                    value={formData.vendor_id}
-                                    onChange={(e) => handleChange('vendor_id', e.target.value)}
-                                    className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                                >
-                                    <option value="">Select a vendor</option>
-                                    {vendors.map((v) => (
-                                        <option key={v.id} value={v.id}>{v.name}</option>
-                                    ))}
-                                </select>
-                            )}
-                        </div>
-                    )}
+                    {/* Vendor selector — optional for organisation-wide report types */}
+                    <div>
+                        <label htmlFor="report-vendor" className="block text-sm font-medium text-gray-700 mb-1">
+                            Vendor{' '}
+                            {selectedType?.requiresVendor
+                                ? <span className="text-red-500">*</span>
+                                : <span className="text-gray-400 font-normal">(optional)</span>}
+                        </label>
+                        {loadingVendors ? (
+                            <p className="text-sm text-gray-400">Loading vendors...</p>
+                        ) : (
+                            <select
+                                id="report-vendor"
+                                value={formData.vendor_id}
+                                onChange={(e) => handleChange('vendor_id', e.target.value)}
+                                className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                            >
+                                <option value="">
+                                    {selectedType?.requiresVendor ? 'Select a vendor' : 'All vendors'}
+                                </option>
+                                {vendors.map((v) => (
+                                    <option key={v.id} value={v.id}>{v.name}</option>
+                                ))}
+                            </select>
+                        )}
+                        {vendorsFailed && (
+                            <p className="text-sm text-red-500 mt-1">Failed to load vendors.</p>
+                        )}
+                        {!loadingVendors && !vendorsFailed && vendors.length === 0 && (
+                            <p className="text-sm text-gray-400 mt-1">No vendors yet.</p>
+                        )}
+                        <FieldError messages={fieldErrors.vendor_id} />
+                    </div>
 
                     {/* Title */}
                     <div>
@@ -188,6 +219,7 @@ export default function GenerateReportModal({ onClose, onGenerated }) {
                             placeholder="Enter report title"
                             className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                         />
+                        <FieldError messages={fieldErrors.title} />
                     </div>
 
                     {/* Date range */}
@@ -202,6 +234,7 @@ export default function GenerateReportModal({ onClose, onGenerated }) {
                                 onChange={(e) => handleChange('date_from', e.target.value)}
                                 className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                             />
+                            <FieldError messages={fieldErrors.date_from} />
                         </div>
                         <div>
                             <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -214,6 +247,7 @@ export default function GenerateReportModal({ onClose, onGenerated }) {
                                 min={formData.date_from || undefined}
                                 className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                             />
+                            <FieldError messages={fieldErrors.date_to} />
                         </div>
                     </div>
 
