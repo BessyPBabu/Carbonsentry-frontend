@@ -129,9 +129,9 @@ describe("report approval button", () => {
     ["admin", true],
     ["officer", false],
     ["viewer", false],
-  ])("test_approve_button_%s_on_generated_report_visible_%s", async (role, visible) => {
+  ])("test_approve_button_%s_on_submitted_report_visible_%s", async (role, visible) => {
     authAs(role);
-    reportService.getReportById.mockResolvedValue(report("generated"));
+    reportService.getReportById.mockResolvedValue(report("submitted"));
     const { default: ReportPreview } = await vi.importActual("../pages/Reports/ReportPreview");
 
     render(

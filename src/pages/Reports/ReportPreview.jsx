@@ -6,6 +6,8 @@ import { useAuth } from '../../context/AuthContext';
 import {
     text, num, fmtNum, pctLabel, scoreLabel, list, resolveRecommendations,
 } from '../../utils/reportFormatters';
+import { getApiErrorMessage } from '../../utils/apiErrors';
+import { getReportStatus, canSubmitReport } from '../../utils/reportStatus';
 
 const formatDate = (iso) => {
     if (!iso) return '—';
@@ -13,12 +15,6 @@ const formatDate = (iso) => {
         month: 'short', day: 'numeric', year: 'numeric',
         hour: '2-digit', minute: '2-digit',
     });
-};
-
-const STATUS_COLORS = {
-    draft:     'bg-gray-100 text-gray-600',
-    generated: 'bg-blue-100 text-blue-700',
-    approved:  'bg-green-100 text-green-700',
 };
 
 export default function ReportPreview() {
@@ -29,9 +25,9 @@ export default function ReportPreview() {
     const [report,          setReport]          = useState(null);
     const [loading,         setLoading]         = useState(true);
     const [error,           setError]           = useState('');
-    const [showApprovalPanel, setShowApprovalPanel] = useState(false);
+    const [reviewAction,    setReviewAction]    = useState(null); // 'approve' | 'return'
     const [approvalNotes,   setApprovalNotes]   = useState('');
-    const [approving,       setApproving]       = useState(false);
+    const [saving,          setSaving]          = useState(false);
     const [downloading,     setDownloading]     = useState(false);
 
     useEffect(() => {
@@ -50,20 +46,44 @@ export default function ReportPreview() {
         load();
     }, [reportId]);
 
-    const handleApprove = async () => {
+    const closeReviewPanel = () => {
+        setReviewAction(null);
+        setApprovalNotes('');
+    };
+
+    const changeStatus = async (request, successMessage, failureMessage) => {
         try {
-            setApproving(true);
-            const updated = await reportService.approveReport(reportId, approvalNotes);
+            setSaving(true);
+            const updated = await request();
             setReport(updated);
-            setShowApprovalPanel(false);
-            setApprovalNotes('');
-            toast.success('Report approved successfully');
+            closeReviewPanel();
+            toast.success(successMessage);
         } catch (err) {
-            console.error('ReportPreview.handleApprove:', err);
-            toast.error(err.response?.data?.error || 'Failed to approve report');
+            toast.error(getApiErrorMessage(err, failureMessage));
         } finally {
-            setApproving(false);
+            setSaving(false);
         }
+    };
+
+    const handleSubmit = () => changeStatus(
+        () => reportService.submitReport(reportId),
+        'Report submitted for approval',
+        'Failed to submit report',
+    );
+
+    const handleConfirmReview = () => {
+        if (reviewAction === 'approve') {
+            return changeStatus(
+                () => reportService.approveReport(reportId, approvalNotes),
+                'Report approved successfully',
+                'Failed to approve report',
+            );
+        }
+        return changeStatus(
+            () => reportService.returnReport(reportId, approvalNotes.trim()),
+            'Report returned to the officer',
+            'Failed to return report',
+        );
     };
 
     const handleDownloadPdf = async () => {
@@ -97,7 +117,9 @@ export default function ReportPreview() {
         );
     }
 
-    const canApprove = role === 'admin' && report.status === 'generated';
+    const canReview = role === 'admin' && report.status === 'submitted';
+    const returning = reviewAction === 'return';
+    const status = getReportStatus(report.status);
 
     return (
         <div className="max-w-6xl mx-auto px-6 py-8">
@@ -118,8 +140,8 @@ export default function ReportPreview() {
                         <span>{formatDate(report.generated_at)}</span>
                     </div>
                 </div>
-                <span className={`px-3 py-1 rounded-full text-sm font-medium shrink-0 ${STATUS_COLORS[report.status]}`}>
-                    {report.status}
+                <span className={`px-3 py-1 rounded-full text-sm font-medium shrink-0 ${status.color}`}>
+                    {status.label}
                 </span>
             </div>
 
@@ -134,45 +156,75 @@ export default function ReportPreview() {
                         {downloading ? 'Downloading...' : 'Download PDF'}
                     </button>
                 )}
-                {canApprove && !showApprovalPanel && (
+                {canSubmitReport(role, report.status) && (
                     <button
-                        onClick={() => setShowApprovalPanel(true)}
-                        className="px-4 py-2 border border-emerald-300 text-emerald-700 rounded-lg hover:bg-emerald-50 transition-colors"
+                        onClick={handleSubmit}
+                        disabled={saving}
+                        className="px-4 py-2 border border-emerald-300 text-emerald-700 rounded-lg hover:bg-emerald-50 disabled:opacity-50 transition-colors dark:text-emerald-400 dark:hover:bg-emerald-950"
                     >
-                        Approve Report
+                        {saving ? 'Submitting...' : 'Submit'}
                     </button>
+                )}
+                {canReview && !reviewAction && (
+                    <>
+                        <button
+                            onClick={() => setReviewAction('approve')}
+                            className="px-4 py-2 border border-emerald-300 text-emerald-700 rounded-lg hover:bg-emerald-50 transition-colors dark:text-emerald-400 dark:hover:bg-emerald-950"
+                        >
+                            Approve Report
+                        </button>
+                        <button
+                            onClick={() => setReviewAction('return')}
+                            className="px-4 py-2 border border-red-300 text-red-700 rounded-lg hover:bg-red-50 transition-colors dark:text-red-400 dark:hover:bg-red-950"
+                        >
+                            Return Report
+                        </button>
+                    </>
                 )}
             </div>
 
-            {/* Approval panel */}
-            {showApprovalPanel && canApprove && (
+            {/* Review panel */}
+            {reviewAction && canReview && (
                 <div className="mb-6 p-4 bg-emerald-50 border border-emerald-200 rounded-lg">
-                    <h3 className="text-sm font-semibold text-gray-800 mb-2">Confirm Approval</h3>
-                    <label className="block text-sm text-gray-700 mb-1">
-                        Notes <span className="text-gray-400">(optional)</span>
+                    <h3 className="text-sm font-semibold text-gray-800 mb-2">
+                        {returning ? 'Return to Officer' : 'Confirm Approval'}
+                    </h3>
+                    <label htmlFor="review-notes" className="block text-sm text-gray-700 mb-1">
+                        {returning ? 'Comment' : 'Notes'}{' '}
+                        <span className="text-gray-400">({returning ? 'required' : 'optional'})</span>
                     </label>
                     <textarea
+                        id="review-notes"
                         value={approvalNotes}
                         onChange={(e) => setApprovalNotes(e.target.value)}
-                        placeholder="Add any notes about this approval..."
+                        placeholder={returning ? 'Explain what needs to change...' : 'Add any notes about this approval...'}
+                        required={returning}
                         rows={3}
-                        className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                        className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
                     />
                     <div className="flex gap-2 mt-3">
                         <button
-                            onClick={handleApprove}
-                            disabled={approving}
+                            onClick={handleConfirmReview}
+                            disabled={saving || (returning && !approvalNotes.trim())}
                             className="px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 disabled:opacity-50 transition-colors"
                         >
-                            {approving ? 'Approving...' : 'Confirm Approval'}
+                            {saving ? 'Saving...' : returning ? 'Confirm Return' : 'Confirm Approval'}
                         </button>
                         <button
-                            onClick={() => { setShowApprovalPanel(false); setApprovalNotes(''); }}
+                            onClick={closeReviewPanel}
                             className="px-4 py-2 text-gray-600 hover:text-gray-900"
                         >
                             Cancel
                         </button>
                     </div>
+                </div>
+            )}
+
+            {/* Returned banner */}
+            {report.status === 'returned' && report.approval_notes && (
+                <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-lg dark:bg-red-950 dark:border-red-800">
+                    <p className="text-sm text-red-700 font-medium dark:text-red-300">Returned with comment</p>
+                    <p className="text-sm text-gray-600 mt-1 dark:text-gray-300">{report.approval_notes}</p>
                 </div>
             )}
 

@@ -199,10 +199,10 @@ describe("ReportPreview", () => {
     await screen.findByText("Q1 Compliance");
   });
 
-  it("shows Approve Report button for generated report (admin)", async () => {
+  it("shows Approve Report button for submitted report (admin)", async () => {
     mockAdmin();
     reportService.getReportById.mockResolvedValueOnce({
-      id: "r1", title: "Q1", status: "generated",
+      id: "r1", title: "Q1", status: "submitted",
       report_type: "compliance_summary", generated_by_name: "O",
       generated_at: new Date().toISOString(),
       data: { summary: {}, vendors: [] },
@@ -214,7 +214,7 @@ describe("ReportPreview", () => {
   it("hides Approve Report button for viewer", async () => {
     useAuth.mockReturnValue({ user: { role: "viewer" }, role: "viewer" });
     reportService.getReportById.mockResolvedValueOnce({
-      id: "r1", title: "Q1", status: "generated",
+      id: "r1", title: "Q1", status: "submitted",
       report_type: "compliance_summary", generated_by_name: "O",
       generated_at: new Date().toISOString(),
       data: { summary: {}, vendors: [] },

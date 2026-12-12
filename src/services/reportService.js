@@ -7,10 +7,17 @@ const reportService = {
         if (filters.report_type) params.report_type = filters.report_type;
         if (filters.status)      params.status      = filters.status;
         if (filters.vendor)      params.vendor      = filters.vendor;
-        if (filters.page)        params.page        = filters.page;
 
-        const res = await api.get('/reports/', { params });
-        return Array.isArray(res.data) ? res.data : (res.data.results || []);
+        const reports = [];
+        let page = 1;
+        let data;
+        do {
+            ({ data } = await api.get('/reports/', { params: { ...params, page } }));
+            if (Array.isArray(data)) return data;
+            reports.push(...(data.results || []));
+            page += 1;
+        } while (data.next);
+        return reports;
     },
 
     getReportById: async (id) => {
@@ -20,6 +27,16 @@ const reportService = {
 
     generateReport: async (payload) => {
         const res = await api.post('/reports/generate/', payload);
+        return res.data;
+    },
+
+    submitReport: async (id) => {
+        const res = await api.post(`/reports/${id}/submit/`);
+        return res.data;
+    },
+
+    returnReport: async (id, approval_notes) => {
+        const res = await api.patch(`/reports/${id}/return/`, { approval_notes });
         return res.data;
     },
 

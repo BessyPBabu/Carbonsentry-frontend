@@ -56,7 +56,7 @@ export default function AdminDashboard() {
                 api.get("/vendors/documents/", { params: { status: "pending", page_size: 1 } }),
                 api.get("/ai-validation/risk-profiles/", { params: { page_size: 1 } }),
                 api.get("/reports/"),
-                api.get("/reports/", { params: { status: "generated" } }),
+                api.get("/reports/", { params: { status: "submitted" } }),
                 api.get("/audit_logs/"),
             ]);
 

@@ -1,9 +1,11 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import reportService from '../../services/reportService';
 import GenerateReportModal from '../../components/Reports/GenerateReportModal';
 import { useAuth } from '../../context/AuthContext';
+import { getApiErrorMessage } from '../../utils/apiErrors';
+import { REPORT_STATUSES, getReportStatus, canSubmitReport } from '../../utils/reportStatus';
 
 const formatDate = (iso) => {
     if (!iso) return '—';
@@ -11,12 +13,6 @@ const formatDate = (iso) => {
         month: 'short', day: 'numeric', year: 'numeric',
         hour: '2-digit', minute: '2-digit',
     });
-};
-
-const STATUS_COLORS = {
-    draft:     'bg-gray-100 text-gray-600',
-    generated: 'bg-blue-100 text-blue-700',
-    approved:  'bg-green-100 text-green-700',
 };
 
 const REPORT_TYPE_LABELS = {
@@ -36,22 +32,26 @@ export default function ReportsPage() {
     const [error, setError]                   = useState('');
     const [showGenerateModal, setShowGenerateModal] = useState(false);
     const [downloadingId, setDownloadingId]   = useState(null);
+    const [submittingId, setSubmittingId]     = useState(null);
+    const latestRequest                       = useRef(0);
 
     const [filters, setFilters] = useState({ report_type: '', status: '' });
 
     const basePath = `/${role}`;
 
     const fetchReports = useCallback(async () => {
+        // loading every page takes a while, so drop responses for outdated filters
+        const request = ++latestRequest.current;
         try {
             setLoading(true);
             setError('');
             const data = await reportService.getReports(filters);
-            setReports(data);
+            if (request === latestRequest.current) setReports(data);
         } catch (err) {
             console.error('ReportsPage.fetchReports:', err);
-            setError('Failed to load reports.');
+            if (request === latestRequest.current) setError('Failed to load reports.');
         } finally {
-            setLoading(false);
+            if (request === latestRequest.current) setLoading(false);
         }
     }, [filters]);
 
@@ -70,6 +70,19 @@ export default function ReportsPage() {
         } catch (err) {
             console.error('ReportsPage.handleDelete:', err);
             toast.error('Failed to delete report');
+        }
+    };
+
+    const handleSubmit = async (reportId) => {
+        setSubmittingId(reportId);
+        try {
+            const updated = await reportService.submitReport(reportId);
+            setReports((prev) => prev.map((r) => (r.id === reportId ? updated : r)));
+            toast.success('Report submitted for approval');
+        } catch (err) {
+            toast.error(getApiErrorMessage(err, 'Failed to submit report'));
+        } finally {
+            setSubmittingId(null);
         }
     };
 
@@ -133,9 +146,9 @@ export default function ReportsPage() {
                         focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 >
                     <option value="">All Statuses</option>
-                    <option value="draft">Draft</option>
-                    <option value="generated">Generated</option>
-                    <option value="approved">Approved</option>
+                    {Object.entries(REPORT_STATUSES).map(([value, { label }]) => (
+                        <option key={value} value={value}>{label}</option>
+                    ))}
                 </select>
 
                 {(filters.report_type || filters.status) && (
@@ -184,6 +197,8 @@ export default function ReportsPage() {
                             role={role}
                             basePath={basePath}
                             downloadingId={downloadingId}
+                            submitting={submittingId === report.id}
+                            onSubmit={() => handleSubmit(report.id)}
                             onView={() => navigate(`${basePath}/reports/${report.id}`)}
                             onDownloadPdf={() => handleDownloadPdf(report)}
                             onDelete={() => handleDelete(report.id)}
@@ -202,7 +217,9 @@ export default function ReportsPage() {
     );
 }
 
-function ReportCard({ report, role, basePath, downloadingId, onView, onDownloadPdf, onDelete }) {
+function ReportCard({ report, role, basePath, downloadingId, submitting, onSubmit, onView, onDownloadPdf, onDelete }) {
+    const status = getReportStatus(report.status);
+
     return (
         <div className="bg-white border rounded-xl p-5 hover:shadow-md transition-shadow">
             <div className="flex items-start justify-between gap-4">
@@ -215,8 +232,8 @@ function ReportCard({ report, role, basePath, downloadingId, onView, onDownloadP
                         </h3>
                         {/* FIX: replaced flex-shrink-0 with shrink-0 */}
                         <span className={`px-2 py-0.5 rounded-full text-xs font-medium shrink-0
-                            ${STATUS_COLORS[report.status] || 'bg-gray-100 text-gray-600'}`}>
-                            {report.status}
+                            ${status.color}`}>
+                            {status.label}
                         </span>
                     </div>
 
@@ -233,6 +250,12 @@ function ReportCard({ report, role, basePath, downloadingId, onView, onDownloadP
                         <span className="text-gray-300">•</span>
                         <span>{formatDate(report.generated_at)}</span>
                     </div>
+
+                    {report.status === 'returned' && report.approval_notes && (
+                        <p className="text-xs text-red-600 dark:text-red-400 mt-2">
+                            Return comment: {report.approval_notes}
+                        </p>
+                    )}
 
                     {report.status === 'approved' && report.approved_by_name && (
                         <p className="text-xs text-green-600 mt-2">
@@ -251,6 +274,17 @@ function ReportCard({ report, role, basePath, downloadingId, onView, onDownloadP
                         View
                     </button>
 
+                    {canSubmitReport(role, report.status) && (
+                        <button
+                            onClick={onSubmit}
+                            disabled={submitting}
+                            className="px-3 py-1.5 text-sm text-white bg-emerald-600 rounded-lg
+                                hover:bg-emerald-700 transition-colors disabled:opacity-50"
+                        >
+                            {submitting ? 'Submitting…' : 'Submit'}
+                        </button>
+                    )}
+
                     {report.status !== 'draft' && (
                         <button
                             onClick={onDownloadPdf}
@@ -262,7 +296,7 @@ function ReportCard({ report, role, basePath, downloadingId, onView, onDownloadP
                         </button>
                     )}
 
-                    {role === 'officer' && report.status !== 'approved' && (
+                    {role === 'officer' && !['submitted', 'approved'].includes(report.status) && (
                         <button
                             onClick={onDelete}
                             className="px-3 py-1.5 text-sm text-red-600 border border-red-200
