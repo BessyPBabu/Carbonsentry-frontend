@@ -21,18 +21,20 @@ export default function AdminDashboard() {
         avgRiskScore: null,
     });
 
-    const [userOverview, setUserOverview] = useState({
+    // userOverview, reportsStats and recentActivity are loaded but not shown in the
+    // current layout; only their setters are kept until those panels return.
+    const [, setUserOverview] = useState({
         totalUsers: 0,
         officers: 0,
         viewers: 0,
     });
 
-    const [reportsStats, setReportsStats] = useState({
+    const [, setReportsStats] = useState({
         generated: 0,
         pendingApprovals: 0,
     });
 
-    const [recentActivity, setRecentActivity] = useState([]);
+    const [, setRecentActivity] = useState([]);
 
     useEffect(() => {
         fetchDashboardData();

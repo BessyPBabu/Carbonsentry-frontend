@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import Sidebar from "./Sidebar";
@@ -13,12 +13,15 @@ export default function DashboardLayout() {
     typeof window !== "undefined" && window.innerWidth >= 1024
   );
 
-  // Auto-close sidebar on mobile whenever the route changes
-  useEffect(() => {
+  // Auto-close sidebar on mobile whenever the route changes.
+  // Adjusted during render rather than in an effect, to avoid a cascading re-render.
+  const [lastPath, setLastPath] = useState(location.pathname);
+  if (lastPath !== location.pathname) {
+    setLastPath(location.pathname);
     if (window.innerWidth < 1024) {
       setSidebarOpen(false);
     }
-  }, [location.pathname]);
+  }
 
   if (loading) {
     return (

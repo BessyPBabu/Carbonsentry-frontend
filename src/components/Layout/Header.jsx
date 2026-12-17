@@ -1,5 +1,4 @@
-import { Menu, Moon, Sun } from "lucide-react";
-import { useTheme } from "../../context/ThemeContext";
+import { Menu } from "lucide-react";
 
 export default function Header({
   role,
@@ -8,7 +7,7 @@ export default function Header({
   sidebarOpen,
   onToggleSidebar,
 }) {
-  const { theme, toggleTheme } = useTheme();
+  // Theme toggle is hidden for now (see the commented button below); re-add useTheme() when it returns.
 
   return (
     <header
