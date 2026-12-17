@@ -37,7 +37,7 @@ export default function OfficerDashboard() {
         vendorsRes,
         validationStatsRes,
         reviewsRes,
-        riskStatsRes,
+        _riskStatsRes, // not shown yet; kept so the request order below stays aligned
         highRiskRes,
         recentDocsRes,
       ] = await Promise.allSettled([

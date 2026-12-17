@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { RefreshCw, Eye, Download, Loader2, CheckCircle, AlertCircle } from 'lucide-react';
-import DocumentStatusBadge, { RESENDABLE_STATUSES } from './DocumentStatusBadge';
+import DocumentStatusBadge from './DocumentStatusBadge';
+import { RESENDABLE_STATUSES } from './documentStatus';
 import { api } from '../../services/api';
 
 export default function DocumentsTable({ documents, onRefresh }) {

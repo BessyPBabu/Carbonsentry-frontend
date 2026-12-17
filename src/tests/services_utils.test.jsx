@@ -22,7 +22,7 @@ const inst = axios.create(); // returns the shared mock instance
 
 import {
   formatDate, formatDateTime, formatTime, formatDay,
-  formatNumber, formatPercentage, formatRiskScore, safeFloat, formatLargeNumber,
+  formatNumber, formatPercentage, formatRiskScore, safeFloat,
 } from "../utils/formatters";
 import communicationService from "../services/communicationService";
 import reportService        from "../services/reportService";

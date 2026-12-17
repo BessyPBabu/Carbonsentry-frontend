@@ -32,7 +32,6 @@ vi.mock("react-toastify", () => ({
 }));
 
 import { useAuth } from "../context/AuthContext";
-import { toast }   from "react-toastify";
 import AdminDashboard from "../pages/Admin/Dashboard";
 import UserManagement from "../pages/Admin/UserManagement";
 import AddUser        from "../pages/Admin/AddUser";

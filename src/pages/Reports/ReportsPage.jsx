@@ -195,7 +195,6 @@ export default function ReportsPage() {
                             key={report.id}
                             report={report}
                             role={role}
-                            basePath={basePath}
                             downloadingId={downloadingId}
                             submitting={submittingId === report.id}
                             onSubmit={() => handleSubmit(report.id)}
@@ -217,7 +216,7 @@ export default function ReportsPage() {
     );
 }
 
-function ReportCard({ report, role, basePath, downloadingId, submitting, onSubmit, onView, onDownloadPdf, onDelete }) {
+function ReportCard({ report, role, downloadingId, submitting, onSubmit, onView, onDownloadPdf, onDelete }) {
     const status = getReportStatus(report.status);
 
     return (

@@ -91,7 +91,7 @@ export default function ReportPreview() {
         try {
             const filename = `${report.title.replace(/\s+/g, '_')}.pdf`;
             await reportService.downloadPdf(report.id, filename);
-        } catch (err) {
+        } catch {
             toast.error('Failed to download PDF');
         } finally {
             setDownloading(false);
